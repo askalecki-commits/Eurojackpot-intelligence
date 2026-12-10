@@ -11,7 +11,7 @@ PWA to ta sama aplikacja (te same algorytmy co w wersji iOS – zgodność spraw
 początkowego jak zwykła aplikacja, z ikoną, pełnym ekranem i pracą offline.
 
 1. Na iPhonie otwórz **Safari** (nie Chrome – na iOS tylko Safari instaluje PWA z pełnymi uprawnieniami) i wejdź na:
-   **https://askalecki-commits.github.io/eurojackpot-intelligence/**
+   **https://askalecki-commits.github.io/Eurojackpot-intelligence/**
 2. Stuknij **Udostępnij** (kwadrat ze strzałką) → **Do ekranu początkowego** → **Dodaj**.
 3. Uruchom aplikację z ikony **EJ Intelligence**.
 4. Dane:

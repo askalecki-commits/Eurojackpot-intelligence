@@ -4,7 +4,7 @@ Aplikacja do naukowej analizy wyników EuroJackpot w dwóch wersjach o identyczn
 **PWA** (działa od razu na iPhonie przez Safari, offline) oraz **natywna aplikacja iOS** (Swift, SwiftUI, MVVM,
 SwiftData, Swift Charts) budowana i testowana w GitHub Actions na macOS.
 
-**Na iPhonie bez Maca:** https://askalecki-commits.github.io/eurojackpot-intelligence/ → Safari → Udostępnij →
+**Na iPhonie bez Maca:** https://askalecki-commits.github.io/Eurojackpot-intelligence/ → Safari → Udostępnij →
 Do ekranu początkowego. Pełna instrukcja: [docs/INSTALL_IPHONE.md](docs/INSTALL_IPHONE.md).
 Klucz API LOTTO: [docs/LOTTO_API_KEY.md](docs/LOTTO_API_KEY.md).
 
