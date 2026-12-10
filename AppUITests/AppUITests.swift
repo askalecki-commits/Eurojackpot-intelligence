@@ -22,10 +22,24 @@ final class AppUITests: XCTestCase {
 
     func testGenerateSets() {
         app.tabBars.buttons["Generator"].tap()
+        XCTAssertTrue(app.navigationBars["Generator"].waitForExistence(timeout: 5))
+        // Przycisk leży pod siatkami liczb – Form ładuje wiersze leniwie, więc trzeba przewinąć.
         let button = app.buttons["generator-generate"]
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(scrollTo(button), "generator-generate")
         button.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["generated-ticket"].firstMatch.waitForExistence(timeout: 5))
+        let ticket = app.descendants(matching: .any).matching(identifier: "generated-ticket").firstMatch
+        XCTAssertTrue(scrollTo(ticket), "generated-ticket")
+    }
+
+    /// Przewija w górę, aż element pojawi się w drzewie dostępności (maks. ~10 przewinięć).
+    @discardableResult
+    private func scrollTo(_ element: XCUIElement, maxSwipes: Int = 10) -> Bool {
+        if element.waitForExistence(timeout: 2) && element.isHittable { return true }
+        for _ in 0..<maxSwipes {
+            app.swipeUp()
+            if element.waitForExistence(timeout: 1) && element.isHittable { return true }
+        }
+        return element.exists
     }
 
     func testAllTabsOpen() {
