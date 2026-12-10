@@ -27,7 +27,7 @@ jobs:
 
   app:
     name: Aplikacja (symulator iOS – testy jednostkowe i UI)
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +52,7 @@ jobs:
 
   device-build:
     name: Kompilacja na urządzenie (arm64, bez podpisu)
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

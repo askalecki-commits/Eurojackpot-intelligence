@@ -29,9 +29,13 @@ public enum DrawCodec {
     public static func exportCSV(_ draws: [Draw]) -> String {
         var lines = [csvHeader]
         for d in draws.sorted(by: { $0.day < $1.day }) {
-            let cols: [String] = [d.day.iso, d.drawNumber.map(String.init) ?? ""]
-                + d.main.map(String.init) + d.euro.map(String.init)
-                + [d.jackpot.map { String(format: "%.0f", $0) } ?? "", d.jackpotCurrency ?? "", escape(d.source)]
+            var cols: [String] = [d.day.iso]
+            if let n = d.drawNumber { cols.append(String(n)) } else { cols.append("") }
+            for x in d.main { cols.append(String(x)) }
+            for x in d.euro { cols.append(String(x)) }
+            if let j = d.jackpot { cols.append(String(format: "%.0f", j)) } else { cols.append("") }
+            cols.append(d.jackpotCurrency ?? "")
+            cols.append(escape(d.source))
             lines.append(cols.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"

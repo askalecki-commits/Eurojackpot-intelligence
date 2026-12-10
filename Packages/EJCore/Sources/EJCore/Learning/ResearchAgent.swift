@@ -77,14 +77,22 @@ public enum ResearchAgent {
     static func topByCount(_ h: [Draw], window: Int, k: Int, ascending: Bool) -> Set<Int> {
         var c = [Int](repeating: 0, count: 51)
         for d in h.suffix(window) { for x in d.main { c[x] += 1 } }
-        let order = (1...50).sorted { ascending ? (c[$0], $0) < (c[$1], $1) : (c[$0], -$0) > (c[$1], -$1) }
+        let order = (1...50).sorted { (a: Int, b: Int) -> Bool in
+            let ca: Int = c[a], cb: Int = c[b]
+            if ca != cb { return ascending ? ca < cb : ca > cb }
+            return a < b
+        }
         return Set(order.prefix(k))
     }
 
     static func overdue(_ h: [Draw], k: Int) -> Set<Int> {
         var last = [Int](repeating: -1, count: 51)
         for (i, d) in h.enumerated() { for x in d.main { last[x] = i } }
-        return Set((1...50).sorted { (last[$0], $0) < (last[$1], $1) }.prefix(k))
+        let order = (1...50).sorted { (a: Int, b: Int) -> Bool in
+            let la: Int = last[a], lb: Int = last[b]
+            return la != lb ? la < lb : a < b
+        }
+        return Set(order.prefix(k))
     }
 
     static func catalog() -> [Hypothesis] {
