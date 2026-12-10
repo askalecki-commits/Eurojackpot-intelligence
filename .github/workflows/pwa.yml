@@ -1,0 +1,50 @@
+# PWA: testy jednostkowe + testy funkcjonalne w przeglądarce, potem publikacja na GitHub Pages.
+name: PWA – testy i publikacja
+on:
+  push:
+    branches: [main]
+    paths: ["pwa/**", ".github/workflows/pwa.yml"]
+  pull_request:
+    paths: ["pwa/**"]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.event_name == 'pull_request' && github.sha || 'main' }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Testy silnika (node:test)
+        run: cd pwa && npm test
+      - name: Playwright + Chromium
+        run: cd pwa && npm install --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: Testy funkcjonalne (emulacja iPhone'a)
+        run: cd pwa && CI=1 node tests/e2e/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pwa-e2e-results, path: pwa/test-results }
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Wersja cache service workera = commit
+        run: sed -i "s/const VERSION = 'eji-v[^']*'/const VERSION = 'eji-${GITHUB_SHA::12}-${{ github.run_number }}'/" pwa/sw.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: pwa }
+      - id: d
+        uses: actions/deploy-pages@v4

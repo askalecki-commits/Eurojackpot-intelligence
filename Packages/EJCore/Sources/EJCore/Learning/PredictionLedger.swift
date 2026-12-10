@@ -94,7 +94,7 @@ public enum PredictionLedger {
     public static func drawTime(_ day: DrawDay) -> Date {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = DrawSchedule.timeZone
-        let (h, m) = day.weekday == 3 ? (21, 15) : (21, 0)
+        let (h, m) = (21, 0) // wtorek i piątek: losowanie ok. 20:00–21:00 CET = 21:00–22:00 czasu helsińskiego (granica konserwatywna)
         return cal.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: h, minute: m))!
     }
 

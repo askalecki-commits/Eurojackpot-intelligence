@@ -1,0 +1,48 @@
+# Automatyczna aktualizacja wyników po każdym losowaniu (wtorek i piątek wieczorem) + cykl samouczenia,
+# zapis prognoz na kolejne losowanie (przed losowaniem – data commita w historii git jest dowodem) i publikacja PWA.
+name: Aktualizacja wyników i uczenie
+on:
+  schedule:
+    - cron: "30 21 * * 2,5"   # wt/pt 21:30 UTC (po losowaniu ok. 20:00–21:00 CET)
+    - cron: "15 6 * * 3,6"    # śr/sob 06:15 UTC – ponowna próba, gdyby wyniki pojawiły się później
+  workflow_dispatch:
+    inputs:
+      learn:
+        description: "Wymuś cykl uczenia nawet bez nowych losowań"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: update-data
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Pobranie wyników (API LOTTO) i cykl uczenia
+        env:
+          LOTTO_API_KEY: ${{ secrets.LOTTO_API_KEY }}
+          LOTTO_HISTORY_TEMPLATE: ${{ vars.LOTTO_HISTORY_TEMPLATE }}
+        run: node pwa/scripts/update-data.mjs ${{ inputs.learn && '--learn' || '' }}
+      - name: Commit danych
+        id: commit
+        run: |
+          git config user.name "eji-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pwa/data
+          if git diff --cached --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; echo "Brak zmian."; exit 0; fi
+          git commit -m "Dane: aktualizacja wyników i cykl uczenia $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/pwa.yml
