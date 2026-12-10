@@ -12,7 +12,12 @@ final class GeneratorViewModel {
     var euroStates: [Int: CellState] = [:]
     var statisticalVersionId: String?
     var custom = CustomStrategy()
-    var evenMin = 0, evenMax = 5, lowMin = 0, lowMax = 5, sumMin = 15, sumMax = 240
+    var evenMin = 0
+    var evenMax = 5
+    var lowMin = 0
+    var lowMax = 5
+    var sumMin = 15
+    var sumMax = 240
     var allowConsecutive = true
     var customBaseVersionId: String?
 

@@ -44,8 +44,9 @@ jobs:
           set -o pipefail
           xcodebuild test -project EuroJackpotIntelligence.xcodeproj -scheme EuroJackpotIntelligence \
             -destination "id=${{ steps.sim.outputs.udid }}" -resultBundlePath TestResults.xcresult \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild.log | grep -E "error:|warning: unre|Test Case|\*\* |Executed" || true
-          exit ${PIPESTATUS[0]}
+            CODE_SIGNING_ALLOWED=NO > xcodebuild.log 2>&1 || st=$?
+          grep -E "error:|Test Case.*failed|\*\* |Executed" xcodebuild.log | grep -v swiftmacro | tail -200 || true
+          exit ${st:-0}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: app-test-results, path: "xcodebuild.log\nTestResults.xcresult" }
@@ -62,8 +63,9 @@ jobs:
           set -o pipefail
           xcodebuild archive -project EuroJackpotIntelligence.xcodeproj -scheme EuroJackpotIntelligence \
             -destination 'generic/platform=iOS' -archivePath build/EJI.xcarchive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee archive.log | grep -E "error:|\*\* " || true
-          exit ${PIPESTATUS[0]}
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > archive.log 2>&1 || st=$?
+          grep -E "error:|\*\* " archive.log | grep -v swiftmacro | tail -200 || true
+          exit ${st:-0}
       - name: Niepodpisany .ipa (do podpisania np. przez AltStore/Sideloadly lub własny certyfikat)
         run: |
           mkdir -p Payload && cp -R build/EJI.xcarchive/Products/Applications/*.app Payload/
