@@ -27,7 +27,7 @@ jobs:
       - name: Testy silnika (node:test)
         run: cd pwa && npm test
       - name: Playwright + Chromium
-        run: cd pwa && npm install --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+        run: cd pwa && npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - name: Testy funkcjonalne (emulacja iPhone'a)
         run: cd pwa && CI=1 node tests/e2e/run.mjs
       - uses: actions/upload-artifact@v4
