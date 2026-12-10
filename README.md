@@ -1,6 +1,13 @@
 # EuroJackpot Intelligence
 
-Natywna aplikacja iOS (Swift, SwiftUI, MVVM, SwiftData, Swift Charts) do naukowej analizy wyników EuroJackpot.
+Aplikacja do naukowej analizy wyników EuroJackpot w dwóch wersjach o identycznym silniku:
+**PWA** (działa od razu na iPhonie przez Safari, offline) oraz **natywna aplikacja iOS** (Swift, SwiftUI, MVVM,
+SwiftData, Swift Charts) budowana i testowana w GitHub Actions na macOS.
+
+**Na iPhonie bez Maca:** https://askalecki-commits.github.io/eurojackpot-intelligence/ → Safari → Udostępnij →
+Do ekranu początkowego. Pełna instrukcja: [docs/INSTALL_IPHONE.md](docs/INSTALL_IPHONE.md).
+Klucz API LOTTO: [docs/LOTTO_API_KEY.md](docs/LOTTO_API_KEY.md).
+
 Aplikacja pobiera wyniki, testuje hipotezy statystyczne, porównuje modele (statystyczne i ML) z generatorem
 losowym metodą walk-forward, prowadzi niemodyfikowalny rejestr prognoz i kontroluje wydatki.
 
@@ -17,9 +24,14 @@ losowym metodą walk-forward, prowadzi niemodyfikowalny rejestr prognoz i kontro
 | `App/` | Aplikacja SwiftUI: 10 zakładek, SwiftData, Keychain, Face ID, BackgroundTasks, PL/EN |
 | `AppTests/`, `AppUITests/` | Testy jednostkowe i interfejsu aplikacji |
 | `analytics/` | Moduł Python (NumPy, Pandas, SciPy, scikit-learn): weryfikacja algorytmów, eksperymenty ML, eksport do Core ML |
+| `pwa/` | Progressive Web App: ten sam silnik w JavaScript (`pwa/js/core`), interfejs, service worker (offline), testy jednostkowe i funkcjonalne (Playwright, emulacja iPhone'a) |
+| `pwa/data/` | Wyniki i stan samouczenia aktualizowane automatycznie przez GitHub Actions po każdym losowaniu |
 | `project.yml` | Specyfikacja projektu Xcode (XcodeGen) |
 | `tools/` | Generator lokalizacji, ikony i kontrole jakości |
-| `.github/workflows/ios.yml` | CI na zdalnym macOS (build + testy) |
+| `.github/workflows/ios.yml` | CI na zdalnym macOS: `swift test`, testy aplikacji na symulatorze, kompilacja arm64 (.ipa bez podpisu), Python i zgodność Python↔JS |
+| `.github/workflows/pwa.yml` | Testy PWA + publikacja na GitHub Pages |
+| `.github/workflows/update-data.yml` | Wt/pt po losowaniu: pobranie wyników z API LOTTO, cykl samouczenia, prognozy na kolejne losowanie, publikacja |
+| `.github/workflows/testflight.yml` | Podpisany build → TestFlight (wymaga konta Apple Developer) |
 
 ## Szybki start (macOS + Xcode 15/16)
 

@@ -105,3 +105,26 @@ w aplikacji (`L()` + przebudowa widoków). Kolory granat/grafit/złoto z wariant
 - `AppTests` – lokalizacja, ViewModel generatora, kopia zapasowa, HTTPS.
 - `AppUITests` – nawigacja, generowanie, język (uruchomienie z `-uiTesting`: baza w pamięci + dane syntetyczne).
 - `analytics/tests` – 48 testów (uruchomione: wszystkie zaliczone).
+
+## 12. PWA i automatyzacja (wersja 1.1)
+
+- **Silnik** `pwa/js/core/*.js` to port EJCore (te same wzory, parametry domyślne, przestrzenie przeszukiwania i reguły decyzji).
+  Różnice implementacyjne: generator xoshiro128** (32-bit) zamiast xoshiro256** – sekwencje losowe różnią się, rozkłady nie;
+  SHA-256 zaimplementowane synchronicznie (wektory NIST w testach); prawdopodobieństwa w rejestrze prognoz zaokrąglane do 1e-6
+  przed haszowaniem.
+- **Zgodność trzech implementacji:** `analytics/scripts/make_golden.py` liczy wartości referencyjne (SciPy + porty Pythona)
+  na wspólnym zbiorze syntetycznym; sprawdzają je `pwa/tests/core/core.test.mjs` (JS) i `GoldenTests.swift` (Swift).
+  CI regeneruje plik z Pythona i porównuje z wersją w repozytorium.
+- **Dane w PWA:** IndexedDB (`pwa/js/store.js`); przy starcie i na żądanie pobierany jest `data/draws.json` (network-first,
+  kopia offline w service workerze). Opcjonalnie bezpośrednio API LOTTO z kluczem użytkownika (może blokować CORS).
+  Prawdziwe wyniki automatycznie zastępują dane demonstracyjne.
+- **Samouczenie bez włączonego telefonu:** `update-data.yml` (wt/pt 21:30 UTC + ponowienie rano) uruchamia
+  `pwa/scripts/update-data.mjs`: pobranie → scalanie/walidacja → `runCycle` (ocena prognoz zapisanych przed losowaniem,
+  testy losowości, Research Agent, optymalizacja GA/random search na zbiorze walidacyjnym z niezależnym zbiorem testowym,
+  champion–challenger z wymogiem ≥ 20 losowań prospektywnych i p Holma < 0,05, rollback) → zapis prognoz na następne
+  losowanie (łańcuch SHA-256) → commit → publikacja PWA. Data commita w git jest niezależnym znacznikiem czasu.
+  PWA przyjmuje stan z chmury, jeśli ma więcej cykli i nienaruszony łańcuch; bez stanu w chmurze uczy się lokalnie.
+- **Bezpieczeństwo PWA:** CSP `default-src 'self'` (+ `connect-src https://developers.lotto.pl`), brak zewnętrznych skryptów,
+  brak analityki; blokada biometryczna przez WebAuthn (weryfikacja lokalna – zabezpieczenie przed podglądem, nie szyfrowanie).
+- **Testy:** `cd pwa && npm test` (silnik), `node tests/e2e/run.mjs` (24 scenariusze w przeglądarce: każda zakładka,
+  worker, mapa ciepła, walidacje, eksport/kopia, trwałość po przeładowaniu, tryb offline, brak błędów JS).

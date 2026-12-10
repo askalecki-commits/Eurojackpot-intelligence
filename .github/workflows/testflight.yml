@@ -1,0 +1,48 @@
+# Podpisany build i wysyłka do TestFlight – bez Maca. Wymaga konta Apple Developer i sekretów:
+# ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (treść pliku .p8), APPLE_TEAM_ID. Instrukcja: docs/INSTALL_IPHONE.md
+name: TestFlight
+on:
+  workflow_dispatch:
+jobs:
+  testflight:
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sprawdzenie sekretów
+        env: { K: "${{ secrets.ASC_KEY_ID }}", I: "${{ secrets.ASC_ISSUER_ID }}", P: "${{ secrets.ASC_KEY_P8 }}", T: "${{ secrets.APPLE_TEAM_ID }}" }
+        run: |
+          for v in K I P T; do [ -n "${!v}" ] || { echo "::error::Brak sekretu (ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8 / APPLE_TEAM_ID) – patrz docs/INSTALL_IPHONE.md"; exit 1; }; done
+      - name: Klucz App Store Connect
+        env: { P8: "${{ secrets.ASC_KEY_P8 }}" }
+        run: mkdir -p ~/private_keys && printf '%s' "$P8" > ~/private_keys/AuthKey.p8
+      - name: Projekt
+        run: brew install xcodegen && python3 tools/gen_strings.py && xcodegen generate
+      - name: Archiwum (podpisywanie automatyczne przez klucz API)
+        run: |
+          set -o pipefail
+          xcodebuild archive -project EuroJackpotIntelligence.xcodeproj -scheme EuroJackpotIntelligence \
+            -destination 'generic/platform=iOS' -archivePath build/EJI.xcarchive \
+            DEVELOPMENT_TEAM=${{ secrets.APPLE_TEAM_ID }} CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} 2>&1 | tee archive.log | grep -E "error:|\*\* "
+      - name: Eksport i wysyłka do TestFlight
+        run: |
+          cat > ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${{ secrets.APPLE_TEAM_ID }}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/EJI.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }}
+      - if: always()
+        run: rm -f ~/private_keys/AuthKey.p8
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: testflight-logs, path: archive.log }

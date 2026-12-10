@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.1.0] – 2026-12-10
+
+### Dodano
+- **PWA** (`pwa/`) – pełna wersja aplikacji uruchamiana na iPhonie przez Safari (ekran początkowy, offline, Face ID przez WebAuthn):
+  Pulpit, Analiza (częstości, gorące/zimne, interaktywna mapa ciepła par, struktura, testy losowości), Generator (5 trybów,
+  blokady/wykluczenia, strategia własna, porównanie modeli), AI Learning Center, Modele AI, Historia (wyszukiwanie, braki,
+  konflikty, ręczne dodawanie, eksport CSV/JSON), Moje zestawy, Backtesting, Monte Carlo (10k/100k/1M), Budżet, Ustawienia (PL/EN,
+  motyw, kopia zapasowa). Ciężkie obliczenia w Web Workerze.
+- Silnik JavaScript (`pwa/js/core`) – port 1:1 EJCore; zgodność z Pythonem/SciPy i Swiftem sprawdzana wspólnym plikiem
+  `pwa/tests/fixtures/golden.json` (generator: `analytics/scripts/make_golden.py`, test Swift: `GoldenTests.swift`).
+- Automatyczna aktualizacja wyników i samouczenie po każdym losowaniu (`.github/workflows/update-data.yml`,
+  `pwa/scripts/update-data.mjs`) z publikacją PWA na GitHub Pages.
+- CI: testy PWA (24 jednostkowe + 24 funkcjonalne w Playwright z emulacją iPhone'a), kompilacja iOS na urządzenie
+  (niepodpisany .ipa), workflow TestFlight.
+- Dokumentacja: `docs/INSTALL_IPHONE.md`, `docs/LOTTO_API_KEY.md`.
+
+### Naprawiono
+- Prognozy w rejestrze: granica czasu losowania ujednolicona (21:00 czasu helsińskiego, wtorek i piątek).
+
 ## [1.0.0] – 2026-12-10
 
 ### Dodano
