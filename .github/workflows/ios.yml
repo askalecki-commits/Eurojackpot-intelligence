@@ -27,7 +27,7 @@ jobs:
 
   app:
     name: Aplikacja (symulator iOS – testy jednostkowe i UI)
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-14' }}
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
