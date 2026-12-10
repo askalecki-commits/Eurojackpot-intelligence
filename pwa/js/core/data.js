@@ -1,0 +1,201 @@
+// Model danych losowań, walidacja, scalanie bez duplikatów, braki, CSV/JSON oraz parser odpowiedzi API LOTTO.
+import { rulesFor, rulesById, expectedDrawDays, addDays, FIRST_DRAW, helsinkiToday } from './rules.js';
+
+/**
+ * Losowanie: { date:'YYYY-MM-DD', number:int|null, main:[5], euro:[2], ruleSetId, jackpot:number|null,
+ *              currency:'EUR'|..., source:string, updatedAt:ISO }
+ */
+export function makeDraw({ date, number = null, main, euro, jackpot = null, currency = null, source = 'ręcznie', updatedAt = null }) {
+  const r = rulesFor(date);
+  return {
+    date, number: number === '' || number === undefined ? null : number === null ? null : Number(number),
+    main: [...main].map(Number).sort((a, b) => a - b), euro: [...euro].map(Number).sort((a, b) => a - b),
+    ruleSetId: r ? r.id : null, jackpot: jackpot === '' || jackpot === null || jackpot === undefined ? null : Number(jackpot),
+    currency: currency || null, source, updatedAt: updatedAt || new Date().toISOString(),
+  };
+}
+
+/** Zwraca listę błędów walidacji (pusta = poprawne). */
+export function validateDraw(d, today = helsinkiToday()) {
+  const errors = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '') || Number.isNaN(Date.parse(d.date + 'T00:00:00Z'))) { errors.push('nieprawidłowa data'); return errors; }
+  if (d.date < FIRST_DRAW) errors.push('data przed pierwszym losowaniem (23.03.2012)');
+  if (d.date > today) errors.push('data w przyszłości');
+  const r = rulesFor(d.date);
+  if (!r) { errors.push('brak zasad dla tej daty'); return errors; }
+  const wd = new Date(d.date + 'T12:00:00Z').getUTCDay() || 7;
+  if (!r.weekdays.includes(wd)) errors.push('dzień tygodnia niezgodny z harmonogramem losowań');
+  const chk = (arr, count, max, name) => {
+    if (!Array.isArray(arr) || arr.length !== count) { errors.push(`${name}: wymagane ${count} liczby`); return; }
+    if (arr.some((x) => !Number.isInteger(x) || x < 1 || x > max)) errors.push(`${name}: liczby spoza zakresu 1–${max}`);
+    if (new Set(arr).size !== arr.length) errors.push(`${name}: powtórzone liczby`);
+  };
+  chk(d.main, r.mainCount, r.mainMax, 'liczby główne');
+  chk(d.euro, r.euroCount, r.euroMax, 'liczby dodatkowe');
+  if (d.jackpot !== null && d.jackpot !== undefined && !(Number.isFinite(d.jackpot) && d.jackpot >= 0)) errors.push('nieprawidłowa kumulacja');
+  return errors;
+}
+
+const sameNumbers = (a, b) => a.main.join() === b.main.join() && a.euro.join() === b.euro.join();
+
+/**
+ * Scala nowe losowania z istniejącymi. Klucz: data. Zwraca { draws, inserted, updated, conflicts, rejected }.
+ * Konflikt (inne liczby dla tej samej daty) NIE nadpisuje istniejącego rekordu – wymaga decyzji użytkownika.
+ */
+export function mergeDraws(existing, incoming, today = helsinkiToday()) {
+  const byDate = new Map(existing.map((d) => [d.date, d]));
+  const report = { inserted: 0, updated: 0, conflicts: [], rejected: [] };
+  for (const raw of incoming) {
+    const d = raw.ruleSetId ? raw : makeDraw(raw);
+    const errs = validateDraw(d, today);
+    if (errs.length) { report.rejected.push({ draw: d, errors: errs }); continue; }
+    const old = byDate.get(d.date);
+    if (!old) { byDate.set(d.date, d); report.inserted++; continue; }
+    if (!sameNumbers(old, d)) { report.conflicts.push({ existing: old, incoming: d }); continue; }
+    // uzupełnianie brakujących pól (numer losowania, kumulacja)
+    const merged = { ...old };
+    let changed = false;
+    if (old.number == null && d.number != null) { merged.number = d.number; changed = true; }
+    if (old.jackpot == null && d.jackpot != null) { merged.jackpot = d.jackpot; merged.currency = d.currency; changed = true; }
+    if (changed) { merged.updatedAt = new Date().toISOString(); byDate.set(d.date, merged); report.updated++; }
+  }
+  const draws = [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  return { draws, ...report };
+}
+
+/** Brakujące losowania wg harmonogramu (od pierwszego posiadanego do ostatniego). */
+export function missingDraws(draws, toIso = null) {
+  if (!draws.length) return [];
+  const have = new Set(draws.map((d) => d.date));
+  const from = draws[0].date, to = toIso || draws[draws.length - 1].date;
+  // ±0 dni: wyjątki (święta) przesuwają losowania rzadko; zgłaszamy je jako „brak” do weryfikacji
+  return expectedDrawDays(from, to).filter((iso) => !have.has(iso) && !have.has(addDays(iso, 1)) && !have.has(addDays(iso, -1)));
+}
+
+// ---------- CSV ----------
+export const CSV_HEADER = 'date,draw_number,m1,m2,m3,m4,m5,e1,e2,jackpot,currency,source';
+const csvEscape = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+
+export function toCSV(draws) {
+  const lines = [CSV_HEADER];
+  for (const d of draws) {
+    lines.push([d.date, d.number ?? '', ...d.main, ...d.euro, d.jackpot ?? '', d.currency ?? '', csvEscape(d.source || '')].join(','));
+  }
+  return lines.join('\n') + '\n';
+}
+
+function splitCSVLine(line, sep) {
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out.map((s) => s.trim());
+}
+
+function normalizeDate(s) {
+  s = s.trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/); // DD.MM.RRRR
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return null;
+}
+
+/** Import CSV – akceptuje format aplikacji oraz prosty „data,n1..n5,e1,e2” (separator , lub ;). */
+export function fromCSV(text, defaultSource = 'import CSV') {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return [];
+  const sep = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
+  const head = splitCSVLine(lines[0], sep).map((h) => h.toLowerCase());
+  const hasHeader = head.some((h) => /date|data/.test(h));
+  const idx = (names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0) ?? -1;
+  const out = [];
+  for (const line of lines.slice(hasHeader ? 1 : 0)) {
+    const c = splitCSVLine(line, sep);
+    let rec;
+    if (hasHeader && head.includes('m1')) {
+      const g = (n) => c[head.indexOf(n)];
+      rec = { date: normalizeDate(c[idx(['date', 'data'])] || ''), number: g('draw_number') || null,
+        main: ['m1', 'm2', 'm3', 'm4', 'm5'].map((k) => parseInt(g(k), 10)), euro: ['e1', 'e2'].map((k) => parseInt(g(k), 10)),
+        jackpot: head.includes('jackpot') && g('jackpot') ? parseFloat(g('jackpot')) : null,
+        currency: head.includes('currency') ? g('currency') || null : null,
+        source: (head.includes('source') && g('source')) || defaultSource };
+    } else {
+      const nums = c.slice(1).map((x) => parseInt(x, 10)).filter((x) => !Number.isNaN(x));
+      rec = { date: normalizeDate(c[0]), main: nums.slice(0, 5), euro: nums.slice(5, 7), source: defaultSource };
+    }
+    if (!rec.date) { out.push({ ...rec, date: c[0], main: rec.main || [], euro: rec.euro || [], ruleSetId: null, _invalid: true }); continue; }
+    out.push(makeDraw(rec));
+  }
+  return out;
+}
+
+export function toJSON(draws) {
+  return JSON.stringify({ format: 'eurojackpot-intelligence/draws', version: 1, exportedAt: new Date().toISOString(), draws }, null, 1);
+}
+export function fromJSON(text) {
+  const obj = JSON.parse(text);
+  const list = Array.isArray(obj) ? obj : obj.draws || [];
+  return list.map((d) => makeDraw({ date: normalizeDate(String(d.date || d.day || '')) || String(d.date), number: d.number ?? d.drawNumber ?? d.draw_number ?? null,
+    main: d.main || d.numbers || [], euro: d.euro || d.euroNumbers || [], jackpot: d.jackpot ?? null, currency: d.currency ?? null,
+    source: d.source || 'import JSON', updatedAt: d.updatedAt || null }));
+}
+
+/**
+ * Tolerancyjny parser odpowiedzi API developers.lotto.pl: przechodzi rekurencyjnie po JSON i zbiera
+ * węzły z gameType = EuroJackpot, drawDate, resultsJson (5 liczb) i specialResults (2 liczby).
+ * Nazwy pól pochodzą z publicznie dostępnych integracji API LOTTO – zweryfikuj je w dokumentacji Swagger po otrzymaniu klucza.
+ */
+export function parseLottoJson(payload, source = 'developers.lotto.pl') {
+  const found = new Map();
+  const ints = (v) => {
+    if (Array.isArray(v)) { const a = v.map((x) => parseInt(x, 10)); return a.some(Number.isNaN) ? null : a; }
+    if (typeof v === 'string') { const a = v.split(/[;,\s]+/).filter(Boolean).map((x) => parseInt(x, 10)); return a.some(Number.isNaN) ? null : a; }
+    return null;
+  };
+  const walk = (node, date, number) => {
+    if (Array.isArray(node)) { node.forEach((x) => walk(x, date, number)); return; }
+    if (!node || typeof node !== 'object') return;
+    date = node.drawDate ?? date;
+    number = node.drawSystemId ?? number;
+    const gt = String(node.gameType ?? '').toLowerCase().replace(/[_\s]/g, '');
+    const m = ints(node.resultsJson), e = ints(node.specialResults);
+    if (gt === 'eurojackpot' && m && e && m.length === 5 && e.length === 2 && date) {
+      const iso = String(date).slice(0, 10);
+      if (!found.has(iso)) found.set(iso, makeDraw({ date: iso, number, main: m, euro: e, source }));
+    }
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v, date, number);
+  };
+  walk(payload);
+  return [...found.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+export const DEFAULT_API = {
+  baseURL: 'https://developers.lotto.pl',
+  template: '/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC',
+};
+
+/** Pobranie historii z oficjalnego API (Node w GitHub Actions lub przeglądarka, jeśli API zezwala na CORS). */
+export async function fetchLottoHistory({ apiKey, baseURL = DEFAULT_API.baseURL, template = DEFAULT_API.template, pageSize = 100, maxPages = 40, stopAt = null, fetchImpl = globalThis.fetch }) {
+  if (!apiKey) throw new Error('Brak klucza API LOTTO');
+  if (!/^https:\/\//.test(baseURL)) throw new Error('Dozwolone są wyłącznie połączenia HTTPS');
+  const today = helsinkiToday();
+  const all = new Map();
+  for (let index = 1; index <= maxPages; index++) {
+    const url = baseURL + template.replace('{date}', today).replace('{index}', index).replace('{size}', pageSize);
+    const res = await fetchImpl(url, { headers: { secret: apiKey, accept: 'application/json' } });
+    if (!res.ok) throw new Error(`API LOTTO: HTTP ${res.status}`);
+    const page = parseLottoJson(await res.json());
+    const fresh = page.filter((d) => !all.has(d.date));
+    page.forEach((d) => all.set(d.date, d));
+    if (!fresh.length || page[0].date <= FIRST_DRAW || (stopAt && page[0].date <= stopAt)) break;
+  }
+  return [...all.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+export { rulesById };

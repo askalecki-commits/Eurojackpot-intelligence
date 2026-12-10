@@ -1,0 +1,103 @@
+# Kompilacja i testy aplikacji iOS na zdalnym macOS (GitHub Actions) – bez własnego Maca.
+name: iOS build & tests
+on:
+  push:
+    paths-ignore: ["pwa/data/**"]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core-tests:
+    name: EJCore (swift test)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wersja Swift/Xcode
+        run: xcodebuild -version && swift --version
+      - name: swift build + test
+        run: cd Packages/EJCore && swift test 2>&1 | tee ../../swift-test.log; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: swift-test-log, path: swift-test.log }
+
+  app:
+    name: Aplikacja (symulator iOS – testy jednostkowe i UI)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen
+        run: brew install xcodegen && python3 tools/gen_strings.py && xcodegen generate
+      - name: Wybór symulatora
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; print(c[-1]['udid'])")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep -i iphone | tail -5
+      - name: Build + testy
+        run: |
+          set -o pipefail
+          xcodebuild test -project EuroJackpotIntelligence.xcodeproj -scheme EuroJackpotIntelligence \
+            -destination "id=${{ steps.sim.outputs.udid }}" -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild.log | grep -E "error:|warning: unre|Test Case|\*\* |Executed" || true
+          exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: app-test-results, path: "xcodebuild.log\nTestResults.xcresult" }
+
+  device-build:
+    name: Kompilacja na urządzenie (arm64, bez podpisu)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && python3 tools/gen_strings.py && xcodegen generate
+      - name: xcodebuild archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild archive -project EuroJackpotIntelligence.xcodeproj -scheme EuroJackpotIntelligence \
+            -destination 'generic/platform=iOS' -archivePath build/EJI.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee archive.log | grep -E "error:|\*\* " || true
+          exit ${PIPESTATUS[0]}
+      - name: Niepodpisany .ipa (do podpisania np. przez AltStore/Sideloadly lub własny certyfikat)
+        run: |
+          mkdir -p Payload && cp -R build/EJI.xcarchive/Products/Applications/*.app Payload/
+          zip -qr EuroJackpotIntelligence-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: unsigned-ipa, path: "EuroJackpotIntelligence-unsigned.ipa\narchive.log" }
+
+  analytics:
+    name: Python + zgodność Python↔JS (golden)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install -r analytics/requirements.txt
+      - run: cd analytics && python -m pytest -q tests
+      - run: python tools/gen_strings.py && python tools/check_format_args.py
+      - name: Golden – regeneracja z Pythona i porównanie z repozytorium
+        run: |
+          python analytics/scripts/make_golden.py pwa/tests/fixtures/synthetic_draws.json /tmp/golden.json
+          python - <<'EOF'
+          import json
+          a = json.load(open('/tmp/golden.json')); b = json.load(open('pwa/tests/fixtures/golden.json'))
+          def cmp(x, y, path=''):
+              if isinstance(x, dict):
+                  for k in x: cmp(x[k], y[k], path + '/' + k)
+              elif isinstance(x, list):
+                  assert len(x) == len(y), path
+                  for i, (u, v) in enumerate(zip(x, y)): cmp(u, v, f'{path}[{i}]')
+              elif isinstance(x, float):
+                  assert abs(x - y) <= 1e-9 * max(1, abs(x)), (path, x, y)
+              else:
+                  assert x == y, (path, x, y)
+          cmp(a, b); print('golden OK')
+          EOF
+      - run: cd pwa && npm test

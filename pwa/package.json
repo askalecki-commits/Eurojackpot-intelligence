@@ -1,0 +1,10 @@
+{
+  "name": "eurojackpot-intelligence-pwa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/core/*.test.mjs",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "update-data": "node scripts/update-data.mjs"
+  }
+}
