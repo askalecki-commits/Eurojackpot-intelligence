@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { t, setLang, getLang } from './i18n.js';
 import { bars, lines, heatmap } from './charts.js';
 import { CURRENT, RULES, rulesFor, combinations, anyPrizeProbability, nextDrawDay, tiers, tierOf } from './core/rules.js';
-import { mergeDraws, missingDraws, toCSV, toJSON, fromCSV, fromJSON, makeDraw, validateDraw, fetchLottoHistory, DEFAULT_API } from './core/data.js';
+import { mergeDraws, missingDraws, toCSV, toJSON, fromCSV, fromJSON, makeDraw, validateDraw, fetchLottoHistory, DEFAULT_API, migrateTemplate } from './core/data.js';
 import { frequencyMain, frequencyEuro, hotCold, cooccurrence, structure, WINDOWS } from './core/stats.js';
 import { FAMILIES, DEFAULTS, makeModel, fingerprint } from './core/models.js';
 import { generate, MODES, DEFAULT_CUSTOM } from './core/generator.js';
@@ -121,7 +121,11 @@ async function syncBundled() {
   return r;
 }
 async function syncApi() {
-  const draws = await fetchLottoHistory({ apiKey: S.settings.apiKey, baseURL: S.settings.apiBase, template: S.settings.apiTemplate, stopAt: S.draws.at(-1)?.date || null });
+  // API zwraca wyniki pojedynczego dnia. W przeglądarce pobieramy tylko brakujące ostatnie losowania
+  // (pełne archiwum pobiera GitHub Actions do data/draws.json).
+  const real = S.draws.filter((d) => !isSynthetic(d));
+  const draws = await fetchLottoHistory({ apiKey: S.settings.apiKey, baseURL: S.settings.apiBase, template: S.settings.apiTemplate,
+    stopAt: real.at(-1)?.date || null, maxRequests: real.length ? 200 : 30, delayMs: 150 });
   return applyIncoming(draws);
 }
 async function sync(manual = false) {
@@ -630,6 +634,7 @@ async function lockGate() {
 // ---------- start ----------
 async function load() {
   S.settings = { ...DEFAULT_SETTINGS, ...(await store.get('settings', {})) };
+  S.settings.apiTemplate = migrateTemplate(S.settings.apiTemplate);
   S.draws = await store.get('draws', []);
   S.learning = await store.get('learning', null);
   S.favorites = await store.get('favorites', []);

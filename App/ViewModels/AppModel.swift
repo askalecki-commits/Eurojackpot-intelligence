@@ -47,7 +47,7 @@ final class AppModel {
 
     var apiConfiguration: LottoAPIConfiguration {
         get {
-            if let data = UserDefaults.standard.data(forKey: "apiConfig"), let c = try? JSONDecoder().decode(LottoAPIConfiguration.self, from: data) { return c }
+            if let data = UserDefaults.standard.data(forKey: "apiConfig"), let c = try? JSONDecoder().decode(LottoAPIConfiguration.self, from: data) { return c.migrated() }
             return LottoAPIConfiguration()
         }
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "apiConfig") }

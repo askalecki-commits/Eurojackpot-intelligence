@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as M from '../../js/core/math.js';
 import { rulesFor, combinations, nextDrawDay, drawInstant, expectedDrawDays, tiers, anyPrizeProbability, tierOf } from '../../js/core/rules.js';
-import { makeDraw, validateDraw, mergeDraws, missingDraws, toCSV, fromCSV, toJSON, fromJSON, parseLottoJson } from '../../js/core/data.js';
+import { makeDraw, validateDraw, mergeDraws, missingDraws, toCSV, fromCSV, toJSON, fromJSON, parseLottoJson, fetchLottoHistory, migrateTemplate, DEFAULT_API, LEGACY_TEMPLATES } from '../../js/core/data.js';
 import { frequencyMain, frequencyEuro, hotCold, cooccurrence, structure, randomnessTests, sumDistribution } from '../../js/core/stats.js';
 import { makeModel, DEFAULTS, normalize, ticketsFrom, fingerprint, uniformDist } from '../../js/core/models.js';
 import { evaluate, compare } from '../../js/core/backtest.js';
@@ -103,6 +103,30 @@ test('parser odpowiedzi API LOTTO', () => {
     { drawSystemId: 9, drawDate: '2026-12-08', gameType: 'Lotto', results: [{ resultsJson: [1, 2, 3, 4, 5, 6], specialResults: [] }] }] };
   const d = parseLottoJson(payload);
   assert.equal(d.length, 1); assert.equal(d[0].number, 728); assert.deepEqual(d[0].main, [1, 4, 17, 24, 47]); assert.deepEqual(d[0].euro, [7, 8]);
+});
+test('pobieranie z API LOTTO: dzień po dniu, nagłówek secret, koniec archiwum', async () => {
+  // Atrapa API: archiwum od 2025-06-03; odpowiedź w kształcie Pagination{items:[DrawResultsGrouped]}.
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push(url); assert.equal(opts.headers.secret, 'KLUCZ');
+    const u = new URL(url), day = u.searchParams.get('drawDate');
+    assert.equal(u.pathname, '/api/open/v1/lotteries/draw-results/by-date-per-game');
+    assert.equal(u.searchParams.get('gameType'), 'EuroJackpot');
+    for (const k of ['index', 'size', 'sort', 'order']) assert.ok(u.searchParams.get(k), k);
+    if (day < '2025-06-03') return { ok: true, status: 200, json: async () => ({ totalRows: 0, items: [] }) };
+    const n = Number(day.replace(/-/g, '')) % 40;
+    return { ok: true, status: 200, json: async () => ({ totalRows: 1, items: [{ drawSystemId: n, drawDate: day + 'T20:00:00Z', gameType: 'EuroJackpot',
+      results: [{ drawDate: day + 'T20:00:00Z', gameType: 'EuroJackpot', resultsJson: [n + 1, n + 2, n + 3, n + 4, n + 5], specialResults: [1, 2] }] }] }) };
+  };
+  const got = await fetchLottoHistory({ apiKey: 'KLUCZ', toDate: '2025-12-31', fetchImpl, emptyStreak: 6 });
+  assert.equal(got[0].date, '2025-06-03'); assert.equal(got.at(-1).date, '2025-12-30');
+  assert.ok(got.every((d) => [2, 5].includes(new Date(d.date + 'T12:00:00Z').getUTCDay())));
+  assert.equal(calls.length, got.length + 6); // zatrzymanie po 6 pustych dniach przed początkiem archiwum
+  const inc = await fetchLottoHistory({ apiKey: 'KLUCZ', toDate: '2025-12-31', stopAt: '2025-12-19', fetchImpl });
+  assert.deepEqual(inc.map((d) => d.date), ['2025-12-23', '2025-12-26', '2025-12-30']);
+  await assert.rejects(fetchLottoHistory({ apiKey: 'K', toDate: '2025-12-31', stopAt: '2025-12-26', fetchImpl: async () => ({ ok: false, status: 403 }) }), /odrzucony klucz/);
+  await assert.rejects(fetchLottoHistory({ apiKey: 'K', baseURL: 'http://developers.lotto.pl', fetchImpl }), /HTTPS/);
+  assert.equal(migrateTemplate(LEGACY_TEMPLATES[0]), DEFAULT_API.template);
 });
 test('harmonogram: najbliższe losowanie i strefa Helsinki', () => {
   assert.equal(nextDrawDay(new Date('2026-12-10T10:00:00Z')), '2026-12-11');

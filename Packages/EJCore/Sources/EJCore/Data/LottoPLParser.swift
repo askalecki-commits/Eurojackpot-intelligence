@@ -75,22 +75,37 @@ public enum LottoPLParser {
 /// aby ewentualną zmianę ścieżki w API można było poprawić bez aktualizacji aplikacji.
 public struct LottoAPIConfiguration: Codable, Hashable, Sendable {
     public var baseURL: String
-    /// Szablon pobrania strony historii. Zmienne: {index}, {size}, {date}.
+    /// Szablon zapytania o wyniki jednego dnia. Zmienna: {date} (dla zgodności także {index}, {size}).
     public var historyPathTemplate: String
     public var pageSize: Int
 
     public init(baseURL: String = "https://developers.lotto.pl",
-                historyPathTemplate: String = "/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC",
+                historyPathTemplate: String = LottoAPIConfiguration.defaultTemplate,
                 pageSize: Int = 100) {
         self.baseURL = baseURL
         self.historyPathTemplate = historyPathTemplate
         self.pageSize = pageSize
     }
 
+    /// Ścieżka z oficjalnej specyfikacji OpenAPI (sprawdzona 2026-12-11): wyniki JEDNEGO dnia dla danej gry.
+    /// API nie ma zapytania o zakres dat – historię pobiera się dzień po dniu (tylko dni losowań).
+    public static let defaultTemplate = "/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC"
+    /// Wcześniejszy domyślny szablon (zakładał stronicowanie historii) – zapisane ustawienia są migrowane.
+    public static let legacyTemplates = ["/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC"]
+
+    public func migrated() -> LottoAPIConfiguration {
+        var c = self
+        if c.historyPathTemplate.isEmpty || Self.legacyTemplates.contains(c.historyPathTemplate) { c.historyPathTemplate = Self.defaultTemplate }
+        return c
+    }
+
+    /// Adres zapytania o wyniki z danego dnia losowania.
+    public func url(for day: DrawDay) -> URL? { historyURL(index: 1, untilDay: day) }
+
     public func historyURL(index: Int, untilDay: DrawDay) -> URL? {
         let path = historyPathTemplate
             .replacingOccurrences(of: "{index}", with: String(index))
-            .replacingOccurrences(of: "{size}", with: String(pageSize))
+            .replacingOccurrences(of: "{size}", with: "10")
             .replacingOccurrences(of: "{date}", with: untilDay.iso)
         guard baseURL.hasPrefix("https://") else { return nil } // tylko szyfrowane połączenia
         return URL(string: baseURL + path)

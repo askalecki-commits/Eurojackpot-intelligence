@@ -175,25 +175,63 @@ export function parseLottoJson(payload, source = 'developers.lotto.pl') {
   return [...found.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
+/**
+ * Oficjalne API (specyfikacja OpenAPI „LOTTO OpenAPI v1.0”, developers.lotto.pl, sprawdzona 2026-12-11):
+ * GET /api/open/v1/lotteries/draw-results/by-date-per-game – wyniki JEDNEGO dnia dla danej gry
+ * (wymagane: gameType, drawDate, index, size, sort, order; nagłówek `secret` z kluczem).
+ * API nie ma zapytania o zakres dat, więc historię pobieramy dzień po dniu – tylko dla dni losowań (wt/pt).
+ */
 export const DEFAULT_API = {
   baseURL: 'https://developers.lotto.pl',
-  template: '/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC',
+  template: '/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC',
 };
+/** Wcześniejszy domyślny szablon (zakładał stronicowanie historii) – zapisane ustawienia są migrowane. */
+export const LEGACY_TEMPLATES = [
+  '/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC',
+];
+export const migrateTemplate = (t) => (!t || LEGACY_TEMPLATES.includes(t) ? DEFAULT_API.template : t);
 
-/** Pobranie historii z oficjalnego API (Node w GitHub Actions lub przeglądarka, jeśli API zezwala na CORS). */
-export async function fetchLottoHistory({ apiKey, baseURL = DEFAULT_API.baseURL, template = DEFAULT_API.template, pageSize = 100, maxPages = 40, stopAt = null, fetchImpl = globalThis.fetch }) {
-  if (!apiKey) throw new Error('Brak klucza API LOTTO');
+export function lottoURL(baseURL, template, date) {
   if (!/^https:\/\//.test(baseURL)) throw new Error('Dozwolone są wyłącznie połączenia HTTPS');
-  const today = helsinkiToday();
+  return baseURL + template.replace('{date}', date).replace('{index}', '1').replace('{size}', '10');
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Pobiera wyniki dla kolejnych dni losowań, od najnowszego wstecz.
+ * - `dates`: jawna lista dni (np. luki w historii); domyślnie wszystkie dni losowań po `stopAt` (albo od FIRST_DRAW).
+ * - Zatrzymuje się po `emptyStreak` kolejnych dniach bez wyniku, gdy wcześniej coś znaleziono
+ *   (początek archiwum w API) albo gdy nic nie znaleziono w pierwszych `emptyStreak` dniach.
+ * - HTTP 429/5xx: do 3 ponowień z rosnącym opóźnieniem; 401/403: błąd klucza.
+ */
+export async function fetchLottoHistory({ apiKey, baseURL = DEFAULT_API.baseURL, template = DEFAULT_API.template, stopAt = null, dates = null,
+  toDate = null, maxRequests = 2000, emptyStreak = 12, delayMs = 0, fetchImpl = globalThis.fetch, onProgress = null }) {
+  if (!apiKey) throw new Error('Brak klucza API LOTTO');
+  template = migrateTemplate(template);
+  lottoURL(baseURL, template, FIRST_DRAW); // walidacja HTTPS
+  const to = toDate || helsinkiToday();
+  const from = stopAt ? addDays(stopAt, 1) : FIRST_DRAW;
+  const days = (dates ? [...dates] : (from <= to ? expectedDrawDays(from, to) : [])).sort().reverse().slice(0, maxRequests);
   const all = new Map();
-  for (let index = 1; index <= maxPages; index++) {
-    const url = baseURL + template.replace('{date}', today).replace('{index}', index).replace('{size}', pageSize);
-    const res = await fetchImpl(url, { headers: { secret: apiKey, accept: 'application/json' } });
-    if (!res.ok) throw new Error(`API LOTTO: HTTP ${res.status}`);
-    const page = parseLottoJson(await res.json());
-    const fresh = page.filter((d) => !all.has(d.date));
+  let empty = 0, requests = 0;
+  for (const day of days) {
+    let res, attempt = 0;
+    for (;;) {
+      requests++;
+      res = await fetchImpl(lottoURL(baseURL, template, day), { headers: { secret: apiKey, accept: 'application/json' } });
+      if ((res.status === 429 || res.status >= 500) && attempt < 3) { attempt++; await sleep(1000 * 2 ** attempt); continue; }
+      break;
+    }
+    if (res.status === 401 || res.status === 403) throw new Error(`API LOTTO: odrzucony klucz (HTTP ${res.status})`);
+    let page = [];
+    if (res.ok) page = parseLottoJson(await res.json());
+    else if (res.status !== 404) throw new Error(`API LOTTO: HTTP ${res.status} (${day})`);
     page.forEach((d) => all.set(d.date, d));
-    if (!fresh.length || page[0].date <= FIRST_DRAW || (stopAt && page[0].date <= stopAt)) break;
+    empty = page.length ? 0 : empty + 1;
+    onProgress?.({ day, requests, found: all.size });
+    if (empty >= emptyStreak && !dates) break;
+    if (delayMs) await sleep(delayMs);
   }
   return [...all.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
 }

@@ -131,8 +131,11 @@ def from_csv(text: str, default_source: str = "import CSV") -> list[Draw]:
 # wydawanym bezpłatnie przez LOTTO (kontakt: https://www.lotto.pl/kontakt), prefiks ścieżek
 # /api/open/v1/lotteries/draw-results. Publiczne www.lotto.pl/api/ jest zablokowane w robots.txt
 # i NIE jest używane. Szablon ścieżki można nadpisać zmienną LOTTO_HISTORY_TEMPLATE.
+# Zgodnie ze specyfikacją OpenAPI developers.lotto.pl (sprawdzona 2026-12-11): wyniki jednego dnia dla gry.
 DEFAULT_TEMPLATE = ("/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot"
-                    "&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC")
+                    "&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC")
+LEGACY_TEMPLATES = ("/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot"
+                    "&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC",)
 
 
 def parse_lotto_json(payload) -> list[Draw]:
@@ -174,26 +177,63 @@ def parse_lotto_json(payload) -> list[Draw]:
     return sorted(found.values(), key=lambda d: d.day)
 
 
+def expected_draw_days(start: dt.date, end: dt.date) -> list[dt.date]:
+    out, day = [], max(start, FIRST_DRAW)
+    while day <= end:
+        r = rules_for(day)
+        if r and day.isoweekday() in r.weekdays:
+            out.append(day)
+        day += dt.timedelta(days=1)
+    return out
+
+
 def fetch_lotto_history(api_key: str | None = None, base_url: str = "https://developers.lotto.pl",
-                        page_size: int = 100, max_pages: int = 40) -> list[Draw]:
-    """Pobiera historię stronami. Wymaga klucza (zmienna LOTTO_API_KEY lub argument)."""
+                        since: dt.date | None = None, until: dt.date | None = None, max_requests: int = 2000,
+                        empty_streak: int = 12, delay: float = 0.25, opener=None) -> list[Draw]:
+    """Pobiera wyniki dzień po dniu (endpoint by-date-per-game zwraca wyłącznie wyniki wskazanego dnia; API nie ma
+    zapytania o zakres dat). Od najnowszego dnia losowania wstecz; koniec po `empty_streak` pustych dniach
+    (początek archiwum) lub na dniu `since` (wyłącznie). Wymaga klucza (LOTTO_API_KEY lub argument)."""
+    import time
+    import urllib.error
     key = api_key or os.environ.get("LOTTO_API_KEY")
     if not key:
         raise RuntimeError("Brak klucza API (LOTTO_API_KEY). Klucz wydaje bezpłatnie LOTTO: https://developers.lotto.pl/")
-    template = os.environ.get("LOTTO_HISTORY_TEMPLATE", DEFAULT_TEMPLATE)
-    today = dt.date.today().isoformat()
+    if not base_url.startswith("https://"):
+        raise ValueError("Dozwolone są wyłącznie połączenia HTTPS")
+    template = os.environ.get("LOTTO_HISTORY_TEMPLATE") or DEFAULT_TEMPLATE
+    if template in LEGACY_TEMPLATES:
+        template = DEFAULT_TEMPLATE
+    opener = opener or urllib.request.urlopen
+    start = (since + dt.timedelta(days=1)) if since else FIRST_DRAW
+    days = list(reversed(expected_draw_days(start, until or dt.date.today())))[:max_requests]
     all_draws: dict[dt.date, Draw] = {}
-    for index in range(1, max_pages + 1):
-        url = base_url + template.format(date=today, index=index, size=page_size)
+    empty = 0
+    for day in days:
+        url = base_url + template.replace("{date}", day.isoformat()).replace("{index}", "1").replace("{size}", "10")
         req = urllib.request.Request(url, headers={"secret": key, "accept": "application/json",
                                                    "User-Agent": "EuroJackpotIntelligence-analytics/1.0"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            page = parse_lotto_json(json.load(resp))
-        new = [d for d in page if d.day not in all_draws]
+        page: list[Draw] = []
+        for attempt in range(4):
+            try:
+                with opener(req, timeout=30) as resp:
+                    page = parse_lotto_json(json.load(resp))
+                break
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    raise RuntimeError(f"API LOTTO odrzuciło klucz (HTTP {e.code})") from e
+                if e.code == 404:
+                    break
+                if (e.code == 429 or e.code >= 500) and attempt < 3:
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                raise
         for d in page:
             all_draws[d.day] = d
-        if not new or min(d.day for d in page) <= FIRST_DRAW:
+        empty = 0 if page else empty + 1
+        if empty >= empty_streak:
             break
+        if delay:
+            time.sleep(delay)
     return sorted(all_draws.values(), key=lambda d: d.day)
 
 

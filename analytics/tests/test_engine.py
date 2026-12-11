@@ -191,3 +191,32 @@ def test_monte_carlo_matches_hypergeometric():
     obs2, _ = monte_carlo(100_000, seed=2, strategy_p=p / p.sum() * 5)
     # strategia nielosowa przy uczciwym losowaniu ma tę samą średnią trafień
     assert (np.arange(6) * obs2).sum() / obs2.sum() == pytest.approx(0.5, abs=0.01)
+
+
+def test_fetch_lotto_history_day_by_day():
+    """Atrapa API: archiwum od 2025-06-03; zapytania dzień po dniu z nagłówkiem `secret`."""
+    import datetime as dt
+    import io
+    import json
+    import urllib.parse
+    from ej_analytics.data import fetch_lotto_history
+
+    calls = []
+
+    def opener(req, timeout=30):
+        calls.append(req.full_url)
+        assert req.get_header("Secret") == "KLUCZ"
+        u = urllib.parse.urlparse(req.full_url)
+        q = dict(urllib.parse.parse_qsl(u.query))
+        assert u.path == "/api/open/v1/lotteries/draw-results/by-date-per-game"
+        assert q["gameType"] == "EuroJackpot" and all(k in q for k in ("index", "size", "sort", "order"))
+        day = q["drawDate"]
+        items = [] if day < "2025-06-03" else [{"drawSystemId": 1, "drawDate": day + "T20:00:00Z", "gameType": "EuroJackpot",
+                                               "results": [{"gameType": "EuroJackpot", "resultsJson": [1, 2, 3, 4, 5], "specialResults": [1, 2]}]}]
+        return io.BytesIO(json.dumps({"items": items}).encode())
+
+    draws = fetch_lotto_history("KLUCZ", until=dt.date(2025, 12, 31), empty_streak=6, delay=0, opener=opener)
+    assert draws[0].day == dt.date(2025, 6, 3) and draws[-1].day == dt.date(2025, 12, 30)
+    assert len(calls) == len(draws) + 6
+    inc = fetch_lotto_history("KLUCZ", since=dt.date(2025, 12, 19), until=dt.date(2025, 12, 31), delay=0, opener=opener)
+    assert [d.day.isoformat() for d in inc] == ["2025-12-23", "2025-12-26", "2025-12-30"]

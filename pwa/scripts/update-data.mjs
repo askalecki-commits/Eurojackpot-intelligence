@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mergeDraws, fetchLottoHistory, fromCSV, fromJSON, DEFAULT_API } from '../js/core/data.js';
+import { mergeDraws, missingDraws, fetchLottoHistory, fromCSV, fromJSON, DEFAULT_API } from '../js/core/data.js';
 import { newState, runCycle, learningSummary } from '../js/core/learning.js';
 import { verifyChain } from '../js/core/ledger.js';
 
@@ -24,9 +24,18 @@ if (imp >= 0) {
   incoming = file.endsWith('.json') ? fromJSON(text) : fromCSV(text, 'import: ' + path.basename(file));
   console.log(`Import z pliku ${file}: ${incoming.length} rekordów`);
 } else if (process.env.LOTTO_API_KEY) {
+  // API zwraca wyniki pojedynczego dnia: pierwsze uruchomienie pobiera całe archiwum dzień po dniu (~1500 zapytań,
+  // z przerwą 250 ms), kolejne – tylko dni po ostatnim zapisanym losowaniu oraz ewentualne luki.
   const last = current.draws.at(-1)?.date || null;
-  incoming = await fetchLottoHistory({ apiKey: process.env.LOTTO_API_KEY, baseURL: process.env.LOTTO_API_BASE || DEFAULT_API.baseURL,
-    template: process.env.LOTTO_HISTORY_TEMPLATE || DEFAULT_API.template, stopAt: last });
+  const opts = { apiKey: process.env.LOTTO_API_KEY, baseURL: process.env.LOTTO_API_BASE || DEFAULT_API.baseURL,
+    template: process.env.LOTTO_HISTORY_TEMPLATE || DEFAULT_API.template, delayMs: 250,
+    onProgress: ({ day, requests, found }) => { if (requests % 100 === 0) console.log(`  … ${requests} zapytań, ostatnio ${day}, znaleziono ${found}`); } };
+  incoming = await fetchLottoHistory({ ...opts, stopAt: last });
+  const gaps = last ? missingDraws(current.draws) : [];
+  if (gaps.length) {
+    console.log(`Uzupełnianie luk: ${gaps.length} dni`);
+    incoming = incoming.concat(await fetchLottoHistory({ ...opts, dates: gaps }));
+  }
   source = 'developers.lotto.pl (oficjalne API LOTTO)';
   console.log(`API LOTTO: pobrano ${incoming.length} losowań (od ${incoming[0]?.date ?? '–'} do ${incoming.at(-1)?.date ?? '–'})`);
 } else {
