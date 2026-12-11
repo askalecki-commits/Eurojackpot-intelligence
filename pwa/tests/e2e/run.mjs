@@ -82,9 +82,14 @@ await step('analiza: gorące/zimne z ostrzeżeniem', async () => { await page.cl
 await step('analiza: mapa ciepła interaktywna', async () => {
   await page.click('#atabs button[data-k="co"]');
   await page.waitForSelector('#heat');
-  const box = await page.locator('#heat').boundingBox();
-  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
-  const t = await page.locator('#pick').innerText();
+  // Mapa rysuje się asynchronicznie – klikamy ponownie, aż pojawi się opis pary (maks. ~5 s).
+  let t = '';
+  for (let i = 0; i < 20 && !/Para \d+–\d+/.test(t); i++) {
+    const box = await page.locator('#heat').boundingBox();
+    if (box) await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+    await page.waitForTimeout(250);
+    t = (await page.locator('#pick').textContent()) || '';
+  }
   if (!/Para \d+–\d+/.test(t)) throw new Error('brak informacji o parze');
 });
 await step('analiza: struktura', async () => { await page.click('#atabs button[data-k="struct"]'); await expectText('parzyste/nieparzyste'); await expectText('127,5'); });
