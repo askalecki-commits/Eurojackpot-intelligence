@@ -37,7 +37,7 @@ struct LottoAPIClient {
         let config = config.migrated()
         let today = DrawDay(date: Date())
         let from = knownLatest.map { $0.adding(days: 1) } ?? RuleBook.firstDrawDay
-        let days = Array(DrawValidator.expectedDrawDays(from: from, to: today).reversed().prefix(maxRequests))
+        let days = Array(DrawMerger.expectedDrawDays(from: from, to: today).reversed().prefix(maxRequests))
         var all: [DrawDay: Draw] = [:]
         var empty = 0
         for day in days {
