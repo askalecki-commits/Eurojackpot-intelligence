@@ -20,7 +20,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 45   # pierwsze pobranie całego archiwum: ~1500 zapytań dzień po dniu
+    timeout-minutes: 30
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     steps:
@@ -31,6 +31,7 @@ jobs:
         env:
           LOTTO_API_KEY: ${{ secrets.LOTTO_API_KEY }}
           LOTTO_HISTORY_TEMPLATE: ${{ vars.LOTTO_HISTORY_TEMPLATE }}
+          LOTTO_LATEST_TEMPLATE: ${{ vars.LOTTO_LATEST_TEMPLATE }}
         run: node pwa/scripts/update-data.mjs ${{ inputs.learn && '--learn' || '' }}
       - name: Commit danych
         id: commit

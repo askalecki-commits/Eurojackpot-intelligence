@@ -149,91 +149,115 @@ export function fromJSON(text) {
 /**
  * Tolerancyjny parser odpowiedzi API developers.lotto.pl: przechodzi rekurencyjnie po JSON i zbiera
  * węzły z gameType = EuroJackpot, drawDate, resultsJson (5 liczb) i specialResults (2 liczby).
- * Nazwy pól pochodzą z publicznie dostępnych integracji API LOTTO – zweryfikuj je w dokumentacji Swagger po otrzymaniu klucza.
+ * Nazwy pól zgodne ze specyfikacją LOTTO OpenAPI v1.0 (DrawResultsGrouped → results[ListItemModel]).
  */
 export function parseLottoJson(payload, source = 'developers.lotto.pl') {
-  const found = new Map();
+  const found = new Map(), eraMismatch = [];
   const ints = (v) => {
     if (Array.isArray(v)) { const a = v.map((x) => parseInt(x, 10)); return a.some(Number.isNaN) ? null : a; }
     if (typeof v === 'string') { const a = v.split(/[;,\s]+/).filter(Boolean).map((x) => parseInt(x, 10)); return a.some(Number.isNaN) ? null : a; }
     return null;
   };
-  const walk = (node, date, number) => {
-    if (Array.isArray(node)) { node.forEach((x) => walk(x, date, number)); return; }
+  const walk = (node, date, number, newEra = null) => {
+    if (Array.isArray(node)) { node.forEach((x) => walk(x, date, number, newEra)); return; }
     if (!node || typeof node !== 'object') return;
     date = node.drawDate ?? date;
     number = node.drawSystemId ?? number;
+    if (typeof node.isNewEuroJackpotDraw === 'boolean') newEra = node.isNewEuroJackpotDraw;
     const gt = String(node.gameType ?? '').toLowerCase().replace(/[_\s]/g, '');
     const m = ints(node.resultsJson), e = ints(node.specialResults);
     if (gt === 'eurojackpot' && m && e && m.length === 5 && e.length === 2 && date) {
       const iso = String(date).slice(0, 10);
+      // kontrola krzyżowa: flaga API „losowanie po 2022-03-25” powinna zgadzać się z datą (±1 dzień na strefę czasową);
+      // niezgodność tylko raportujemy – o ważności rekordu decyduje walidacja liczb wg zasad z danej daty.
+      if (newEra !== null && (newEra ? iso < '2022-03-24' : iso > '2022-03-26')) eraMismatch.push(iso);
       if (!found.has(iso)) found.set(iso, makeDraw({ date: iso, number, main: m, euro: e, source }));
     }
-    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v, date, number);
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v, date, number, newEra);
   };
   walk(payload);
-  return [...found.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const out = [...found.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (eraMismatch.length) { out.eraMismatch = eraMismatch; console.warn(`API LOTTO: flaga isNewEuroJackpotDraw niezgodna z datą: ${eraMismatch.join(', ')}`); }
+  return out;
 }
 
 /**
- * Oficjalne API (specyfikacja OpenAPI „LOTTO OpenAPI v1.0”, developers.lotto.pl, sprawdzona 2026-12-11):
- * GET /api/open/v1/lotteries/draw-results/by-date-per-game – wyniki JEDNEGO dnia dla danej gry
- * (wymagane: gameType, drawDate, index, size, sort, order; nagłówek `secret` z kluczem).
- * API nie ma zapytania o zakres dat, więc historię pobieramy dzień po dniu – tylko dla dni losowań (wt/pt).
+ * Oficjalne API – specyfikacja „LOTTO OpenAPI v1.0”, tag „Wyniki” (developers.lotto.pl, sprawdzona 2026-12-17):
+ * - GET /api/open/v1/lotteries/draw-results/by-gametype?game=…&index=&size=&sort=&order= – pełna historia gry,
+ *   stronicowana (odpowiedź Pagination{totalRows, showMorePossible, items[DrawResultsGrouped]}). Uwaga: parametr `game`.
+ * - GET /api/open/v1/lotteries/draw-results/last-results-per-game?gameType=EuroJackpot – ostatnie losowanie (tablica).
+ * - `sort` to nazwa właściwości elementu `items` (camelCase: drawDate, drawSystemId).
+ * - Uwierzytelnienie: securityScheme = nagłówek `secret: <klucz>`; parametry operacji opisują też nagłówek
+ *   `Authorization` z przykładem „secret: {value}” – wysyłamy oba.
+ * - Odpowiedzi nie zawierają kwot kumulacji ani wygranych (tylko liczby).
  */
 export const DEFAULT_API = {
   baseURL: 'https://developers.lotto.pl',
-  template: '/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC',
+  template: '/api/open/v1/lotteries/draw-results/by-gametype?game=EuroJackpot&index={index}&size={size}&sort=drawDate&order=DESC',
+  latest: '/api/open/v1/lotteries/draw-results/last-results-per-game?gameType=EuroJackpot',
 };
-/** Wcześniejszy domyślny szablon (zakładał stronicowanie historii) – zapisane ustawienia są migrowane. */
+/** Wcześniejsze domyślne szablony – zapisane ustawienia są migrowane do bieżącego. */
 export const LEGACY_TEMPLATES = [
   '/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC',
+  '/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC',
 ];
 export const migrateTemplate = (t) => (!t || LEGACY_TEMPLATES.includes(t) ? DEFAULT_API.template : t);
 
-export function lottoURL(baseURL, template, date) {
+export function lottoURL(baseURL, template, { index = 1, size = 100, date = helsinkiToday() } = {}) {
   if (!/^https:\/\//.test(baseURL)) throw new Error('Dozwolone są wyłącznie połączenia HTTPS');
-  return baseURL + template.replace('{date}', date).replace('{index}', '1').replace('{size}', '10');
+  return baseURL + template.replace('{index}', String(index)).replace('{size}', String(size)).replace('{date}', date);
 }
+export const lottoHeaders = (apiKey) => ({ secret: apiKey, Authorization: `secret: ${apiKey}`, accept: 'application/json' });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function getJSON(url, apiKey, fetchImpl) {
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    res = await fetchImpl(url, { headers: lottoHeaders(apiKey) });
+    if ((res.status === 429 || res.status >= 500) && attempt < 3) { await sleep(1000 * 2 ** (attempt + 1)); continue; }
+    break;
+  }
+  if (res.status === 401 || res.status === 403) throw new Error(`API LOTTO: odrzucony klucz (HTTP ${res.status})`);
+  if (res.status === 404) return null; // „Nie znaleziono wyników/gry”
+  if (!res.ok) throw new Error(`API LOTTO: HTTP ${res.status}`);
+  return res.json();
+}
+
 /**
- * Pobiera wyniki dla kolejnych dni losowań, od najnowszego wstecz.
- * - `dates`: jawna lista dni (np. luki w historii); domyślnie wszystkie dni losowań po `stopAt` (albo od FIRST_DRAW).
- * - Zatrzymuje się po `emptyStreak` kolejnych dniach bez wyniku, gdy wcześniej coś znaleziono
- *   (początek archiwum w API) albo gdy nic nie znaleziono w pierwszych `emptyStreak` dniach.
- * - HTTP 429/5xx: do 3 ponowień z rosnącym opóźnieniem; 401/403: błąd klucza.
+ * Pobiera wyniki z oficjalnego API.
+ * - Gdy znamy ostatnie zapisane losowanie (`stopAt`): najpierw szybkie `last-results-per-game`; jeśli wynik to
+ *   kolejne oczekiwane losowanie (brak luki) – koniec, inaczej dociągamy historię stronami do `stopAt`.
+ * - Bez `stopAt`: pełna historia stronami `by-gametype` (sort drawDate DESC) do końca listy.
  */
-export async function fetchLottoHistory({ apiKey, baseURL = DEFAULT_API.baseURL, template = DEFAULT_API.template, stopAt = null, dates = null,
-  toDate = null, maxRequests = 2000, emptyStreak = 12, delayMs = 0, fetchImpl = globalThis.fetch, onProgress = null }) {
+export async function fetchLottoHistory({ apiKey, baseURL = DEFAULT_API.baseURL, template = DEFAULT_API.template, latest = DEFAULT_API.latest,
+  stopAt = null, pageSize = 100, maxPages = 40, fetchImpl = globalThis.fetch, onProgress = null }) {
   if (!apiKey) throw new Error('Brak klucza API LOTTO');
   template = migrateTemplate(template);
-  lottoURL(baseURL, template, FIRST_DRAW); // walidacja HTTPS
-  const to = toDate || helsinkiToday();
-  const from = stopAt ? addDays(stopAt, 1) : FIRST_DRAW;
-  const days = (dates ? [...dates] : (from <= to ? expectedDrawDays(from, to) : [])).sort().reverse().slice(0, maxRequests);
+  lottoURL(baseURL, template); // walidacja HTTPS
   const all = new Map();
-  let empty = 0, requests = 0;
-  for (const day of days) {
-    let res, attempt = 0;
-    for (;;) {
-      requests++;
-      res = await fetchImpl(lottoURL(baseURL, template, day), { headers: { secret: apiKey, accept: 'application/json' } });
-      if ((res.status === 429 || res.status >= 500) && attempt < 3) { attempt++; await sleep(1000 * 2 ** attempt); continue; }
-      break;
-    }
-    if (res.status === 401 || res.status === 403) throw new Error(`API LOTTO: odrzucony klucz (HTTP ${res.status})`);
-    let page = [];
-    if (res.ok) page = parseLottoJson(await res.json());
-    else if (res.status !== 404) throw new Error(`API LOTTO: HTTP ${res.status} (${day})`);
-    page.forEach((d) => all.set(d.date, d));
-    empty = page.length ? 0 : empty + 1;
-    onProgress?.({ day, requests, found: all.size });
-    if (empty >= emptyStreak && !dates) break;
-    if (delayMs) await sleep(delayMs);
+  if (stopAt && latest) {
+    const last = parseLottoJson(await getJSON(lottoURL(baseURL, latest), apiKey, fetchImpl) ?? []);
+    const top = last.at(-1);
+    if (!top || top.date <= stopAt) return [];
+    last.forEach((d) => all.set(d.date, d));
+    const expected = expectedDrawDays(addDays(stopAt, 1), top.date);
+    if (expected.length <= 1) return [...all.values()];
   }
-  return [...all.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  let total = Infinity;
+  for (let index = 1; index <= maxPages; index++) {
+    const json = await getJSON(lottoURL(baseURL, template, { index, size: pageSize }), apiKey, fetchImpl);
+    if (!json) break;
+    const page = parseLottoJson(json);
+    if (typeof json.totalRows === 'number') total = json.totalRows;
+    const fresh = page.filter((d) => !all.has(d.date));
+    page.forEach((d) => all.set(d.date, d));
+    onProgress?.({ index, found: all.size, total });
+    if (!page.length || !fresh.length) break;
+    if (stopAt && page[0].date <= stopAt) break;
+    if (json.showMorePossible === false || index * pageSize >= total) break;
+  }
+  return [...all.values()].filter((d) => !stopAt || d.date > stopAt).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
 export { rulesById };

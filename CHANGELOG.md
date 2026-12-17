@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.0] – 2026-12-17
+
+### Zmieniono – integracja z oficjalnym API LOTTO (specyfikacja „LOTTO OpenAPI v1.0”, tag „Wyniki”)
+- Pełna historia pobierana stronami z `draw-results/by-gametype?game=EuroJackpot&index=&size=100&sort=drawDate&order=DESC`
+  (ok. 11 zapytań zamiast ~1500 zapytań dzień po dniu w `by-date-per-game`).
+- Szybka aktualizacja po losowaniu: `draw-results/last-results-per-game?gameType=EuroJackpot`; przy luce w danych
+  dociągane są strony historii.
+- Pole sortowania w camelCase (`drawDate`) zgodnie ze specyfikacją (wcześniej `DrawSystemId`).
+- Klucz wysyłany w obu wariantach opisanych w specyfikacji: `secret: <klucz>` oraz `Authorization: secret: <klucz>`.
+- Kontrola krzyżowa flagi `isNewEuroJackpotDraw` z datą (zasady od 25.03.2022) – niezgodność raportowana w logu.
+- API nie podaje kwot kumulacji/wygranych – aplikacja z nich nie korzysta (pola puste, możliwy import CSV).
+- Zapisane w ustawieniach stare szablony ścieżek są automatycznie migrowane. Nowa zmienna `LOTTO_LATEST_TEMPLATE`.
+- iOS: logika pobierania przeniesiona do `EJCore` (`LottoHistoryFetcher`, transport wstrzykiwany) i objęta testami `swift test`.
+- Testy na atrapie API zgodnej ze schematami odpowiedzi ze specyfikacji: JS, Python, Swift.
+
 ## [1.1.0] – 2026-12-10
 
 ### Dodano

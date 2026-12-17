@@ -60,16 +60,21 @@ final class AppTests: XCTestCase {
     }
 
     func testAPIConfigurationMatchesOfficialSpec() throws {
-        let url = try XCTUnwrap(LottoAPIConfiguration().url(for: DrawDay("2026-12-08")!))
+        let c = LottoAPIConfiguration()
+        let url = try XCTUnwrap(c.historyURL(index: 2))
         let comps = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
         XCTAssertEqual(comps.host, "developers.lotto.pl")
-        XCTAssertEqual(comps.path, "/api/open/v1/lotteries/draw-results/by-date-per-game")
+        XCTAssertEqual(comps.path, "/api/open/v1/lotteries/draw-results/by-gametype")
         let q = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-        XCTAssertEqual(q["gameType"], "EuroJackpot")
-        XCTAssertEqual(q["drawDate"], "2026-12-08")
-        for k in ["index", "size", "sort", "order"] { XCTAssertNotNil(q[k], k) }
+        XCTAssertEqual(q["game"], "EuroJackpot")
+        XCTAssertEqual(q["index"], "2"); XCTAssertEqual(q["size"], "100")
+        XCTAssertEqual(q["sort"], "drawDate"); XCTAssertEqual(q["order"], "DESC")
+        XCTAssertEqual(c.latestURL()?.path, "/api/open/v1/lotteries/draw-results/last-results-per-game")
         var legacy = LottoAPIConfiguration()
         legacy.historyPathTemplate = LottoAPIConfiguration.legacyTemplates[0]
+        legacy.latestPathTemplate = nil
         XCTAssertEqual(legacy.migrated().historyPathTemplate, LottoAPIConfiguration.defaultTemplate)
+        XCTAssertEqual(legacy.migrated().latestPathTemplate, LottoAPIConfiguration.defaultLatestTemplate)
+        XCTAssertEqual(LottoAPIConfiguration.authHeaders(key: "K")["Authorization"], "secret: K")
     }
 }

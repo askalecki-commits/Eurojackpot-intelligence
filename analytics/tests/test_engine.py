@@ -193,30 +193,48 @@ def test_monte_carlo_matches_hypergeometric():
     assert (np.arange(6) * obs2).sum() / obs2.sum() == pytest.approx(0.5, abs=0.01)
 
 
-def test_fetch_lotto_history_day_by_day():
-    """Atrapa API: archiwum od 2025-06-03; zapytania dzień po dniu z nagłówkiem `secret`."""
-    import datetime as dt
+def _mock_lotto(draws, calls):
+    """Atrapa API zgodna ze specyfikacją LOTTO OpenAPI v1.0 (Pagination / DrawResultsGrouped / ListItemModel)."""
     import io
     import json
     import urllib.parse
-    from ej_analytics.data import fetch_lotto_history
+    srt = sorted(draws, key=lambda d: d.day, reverse=True)
 
-    calls = []
+    def group(d):
+        date = d.day.isoformat() + "T20:00:00Z"
+        return {"drawSystemId": d.draw_number, "drawDate": date, "gameType": "EuroJackpot",
+                "isNewEuroJackpotDraw": d.day.isoformat() >= "2022-03-25", "showSpecialResults": True,
+                "results": [{"drawDate": date, "drawSystemId": d.draw_number, "gameType": "EuroJackpot",
+                             "resultsJson": [int(x) for x in d.main], "specialResults": [int(x) for x in d.euro]}]}
 
     def opener(req, timeout=30):
         calls.append(req.full_url)
-        assert req.get_header("Secret") == "KLUCZ"
+        assert req.get_header("Secret") == "KLUCZ" and req.get_header("Authorization") == "secret: KLUCZ"
         u = urllib.parse.urlparse(req.full_url)
         q = dict(urllib.parse.parse_qsl(u.query))
-        assert u.path == "/api/open/v1/lotteries/draw-results/by-date-per-game"
-        assert q["gameType"] == "EuroJackpot" and all(k in q for k in ("index", "size", "sort", "order"))
-        day = q["drawDate"]
-        items = [] if day < "2025-06-03" else [{"drawSystemId": 1, "drawDate": day + "T20:00:00Z", "gameType": "EuroJackpot",
-                                               "results": [{"gameType": "EuroJackpot", "resultsJson": [1, 2, 3, 4, 5], "specialResults": [1, 2]}]}]
-        return io.BytesIO(json.dumps({"items": items}).encode())
+        if u.path.endswith("/last-results-per-game"):
+            assert q["gameType"] == "EuroJackpot"
+            return io.BytesIO(json.dumps([group(srt[0])]).encode())
+        assert u.path == "/api/open/v1/lotteries/draw-results/by-gametype"
+        assert q["game"] == "EuroJackpot" and q["sort"] == "drawDate" and q["order"] == "DESC"
+        i, n = int(q["index"]), int(q["size"])
+        body = {"code": 200, "totalRows": len(srt), "showMorePossible": i * n < len(srt),
+                "items": [group(d) for d in srt[(i - 1) * n:i * n]]}
+        return io.BytesIO(json.dumps(body).encode())
+    return opener
 
-    draws = fetch_lotto_history("KLUCZ", until=dt.date(2025, 12, 31), empty_streak=6, delay=0, opener=opener)
-    assert draws[0].day == dt.date(2025, 6, 3) and draws[-1].day == dt.date(2025, 12, 30)
-    assert len(calls) == len(draws) + 6
-    inc = fetch_lotto_history("KLUCZ", since=dt.date(2025, 12, 19), until=dt.date(2025, 12, 31), delay=0, opener=opener)
-    assert [d.day.isoformat() for d in inc] == ["2025-12-23", "2025-12-26", "2025-12-30"]
+
+def test_fetch_lotto_history_paged_and_incremental():
+    from ej_analytics.data import fetch_lotto_history
+    src = synthetic_draws(250, seed=3)
+    for i, d in enumerate(src):
+        d.draw_number = i + 1
+    calls = []
+    got = fetch_lotto_history("KLUCZ", opener=_mock_lotto(src, calls))
+    assert [d.day for d in got] == [d.day for d in src] and len(calls) == 3
+    calls = []
+    one = fetch_lotto_history("KLUCZ", since=src[-2].day, opener=_mock_lotto(src, calls))
+    assert [d.day for d in one] == [src[-1].day] and len(calls) == 1
+    assert fetch_lotto_history("KLUCZ", since=src[-1].day, opener=_mock_lotto(src, [])) == []
+    gap = fetch_lotto_history("KLUCZ", since=src[-5].day, page_size=3, opener=_mock_lotto(src, []))
+    assert [d.day for d in gap] == [d.day for d in src[-4:]]

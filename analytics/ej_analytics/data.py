@@ -131,11 +131,15 @@ def from_csv(text: str, default_source: str = "import CSV") -> list[Draw]:
 # wydawanym bezpłatnie przez LOTTO (kontakt: https://www.lotto.pl/kontakt), prefiks ścieżek
 # /api/open/v1/lotteries/draw-results. Publiczne www.lotto.pl/api/ jest zablokowane w robots.txt
 # i NIE jest używane. Szablon ścieżki można nadpisać zmienną LOTTO_HISTORY_TEMPLATE.
-# Zgodnie ze specyfikacją OpenAPI developers.lotto.pl (sprawdzona 2026-12-11): wyniki jednego dnia dla gry.
-DEFAULT_TEMPLATE = ("/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot"
-                    "&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC")
+# Zgodnie ze specyfikacją „LOTTO OpenAPI v1.0”, tag „Wyniki” (sprawdzona 2026-12-17): pełna historia stronami
+# (`by-gametype`, parametr `game`; sort = właściwość elementu w camelCase) oraz ostatnie losowanie.
+DEFAULT_TEMPLATE = ("/api/open/v1/lotteries/draw-results/by-gametype?game=EuroJackpot"
+                    "&index={index}&size={size}&sort=drawDate&order=DESC")
+LATEST_TEMPLATE = "/api/open/v1/lotteries/draw-results/last-results-per-game?gameType=EuroJackpot"
 LEGACY_TEMPLATES = ("/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot"
-                    "&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC",)
+                    "&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC",
+                    "/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot"
+                    "&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC")
 
 
 def parse_lotto_json(payload) -> list[Draw]:
@@ -188,53 +192,71 @@ def expected_draw_days(start: dt.date, end: dt.date) -> list[dt.date]:
 
 
 def fetch_lotto_history(api_key: str | None = None, base_url: str = "https://developers.lotto.pl",
-                        since: dt.date | None = None, until: dt.date | None = None, max_requests: int = 2000,
-                        empty_streak: int = 12, delay: float = 0.25, opener=None) -> list[Draw]:
-    """Pobiera wyniki dzień po dniu (endpoint by-date-per-game zwraca wyłącznie wyniki wskazanego dnia; API nie ma
-    zapytania o zakres dat). Od najnowszego dnia losowania wstecz; koniec po `empty_streak` pustych dniach
-    (początek archiwum) lub na dniu `since` (wyłącznie). Wymaga klucza (LOTTO_API_KEY lub argument)."""
+                        since: dt.date | None = None, page_size: int = 100, max_pages: int = 40,
+                        opener=None) -> list[Draw]:
+    """Pobiera wyniki z oficjalnego API. Bez `since`: pełna historia stronami (`by-gametype`).
+    Z `since` (ostatnie zapisane losowanie): najpierw `last-results-per-game`, a gdy jest luka – strony historii
+    do `since`. Klucz w nagłówkach `secret` oraz `Authorization: secret: <klucz>` (oba warianty ze specyfikacji)."""
     import time
     import urllib.error
     key = api_key or os.environ.get("LOTTO_API_KEY")
     if not key:
-        raise RuntimeError("Brak klucza API (LOTTO_API_KEY). Klucz wydaje bezpłatnie LOTTO: https://developers.lotto.pl/")
+        raise RuntimeError("Brak klucza API (LOTTO_API_KEY). Klucz wydaje bezpłatnie LOTTO: openapi@totalizator.pl")
     if not base_url.startswith("https://"):
         raise ValueError("Dozwolone są wyłącznie połączenia HTTPS")
     template = os.environ.get("LOTTO_HISTORY_TEMPLATE") or DEFAULT_TEMPLATE
     if template in LEGACY_TEMPLATES:
         template = DEFAULT_TEMPLATE
+    latest = os.environ.get("LOTTO_LATEST_TEMPLATE") or LATEST_TEMPLATE
     opener = opener or urllib.request.urlopen
-    start = (since + dt.timedelta(days=1)) if since else FIRST_DRAW
-    days = list(reversed(expected_draw_days(start, until or dt.date.today())))[:max_requests]
-    all_draws: dict[dt.date, Draw] = {}
-    empty = 0
-    for day in days:
-        url = base_url + template.replace("{date}", day.isoformat()).replace("{index}", "1").replace("{size}", "10")
-        req = urllib.request.Request(url, headers={"secret": key, "accept": "application/json",
-                                                   "User-Agent": "EuroJackpotIntelligence-analytics/1.0"})
-        page: list[Draw] = []
+    headers = {"secret": key, "Authorization": f"secret: {key}", "accept": "application/json",
+               "User-Agent": "EuroJackpotIntelligence-analytics/1.0"}
+
+    def get(path):
+        req = urllib.request.Request(base_url + path, headers=headers)
         for attempt in range(4):
             try:
                 with opener(req, timeout=30) as resp:
-                    page = parse_lotto_json(json.load(resp))
-                break
+                    return json.load(resp)
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):
                     raise RuntimeError(f"API LOTTO odrzuciło klucz (HTTP {e.code})") from e
                 if e.code == 404:
-                    break
+                    return None
                 if (e.code == 429 or e.code >= 500) and attempt < 3:
                     time.sleep(2 ** (attempt + 1))
                     continue
                 raise
+        return None
+
+    all_draws: dict[dt.date, Draw] = {}
+    if since:
+        last = parse_lotto_json(get(latest) or [])
+        if not last or last[-1].day <= since:
+            return []
+        for d in last:
+            all_draws[d.day] = d
+        if len(expected_draw_days(since + dt.timedelta(days=1), last[-1].day)) <= 1:
+            return sorted(all_draws.values(), key=lambda d: d.day)
+    for index in range(1, max_pages + 1):
+        payload = get(template.replace("{index}", str(index)).replace("{size}", str(page_size)))
+        if payload is None:
+            break
+        page = parse_lotto_json(payload)
+        fresh = [d for d in page if d.day not in all_draws]
         for d in page:
             all_draws[d.day] = d
-        empty = 0 if page else empty + 1
-        if empty >= empty_streak:
+        if not page or not fresh:
             break
-        if delay:
-            time.sleep(delay)
-    return sorted(all_draws.values(), key=lambda d: d.day)
+        if since and page[0].day <= since:
+            break
+        if isinstance(payload, dict):
+            if payload.get("showMorePossible") is False:
+                break
+            total = payload.get("totalRows")
+            if isinstance(total, int) and index * page_size >= total:
+                break
+    return sorted((d for d in all_draws.values() if not since or d.day > since), key=lambda d: d.day)
 
 
 def synthetic_draws(n: int, seed: int = 1, start: dt.date = FIRST_DRAW) -> list[Draw]:

@@ -28,38 +28,28 @@ struct LottoAPIClient {
         return URLSession(configuration: c)
     }()
 
-    /// Pobiera wyniki dzień po dniu (API zwraca wyłącznie wyniki wskazanego dnia), od najnowszego dnia losowania wstecz
-    /// do `knownLatest` (wyłącznie). Bez danych w bazie pobiera całe archiwum API i kończy po `emptyStreak` kolejnych
-    /// pustych dniach (początek archiwum). HTTP 429/5xx: do 3 ponowień z rosnącym opóźnieniem.
-    func fetch(config: LottoAPIConfiguration, apiKey: String?, knownLatest: DrawDay?, maxRequests: Int = 2000,
-               emptyStreak: Int = 12, delay: Duration = .milliseconds(150)) async throws -> [Draw] {
+    /// Pobiera wyniki z oficjalnego API (logika w `LottoHistoryFetcher`, EJCore): bez danych – pełna historia
+    /// stronami (`by-gametype`); z danymi – szybkie `last-results-per-game` i ewentualne dociągnięcie luki.
+    func fetch(config: LottoAPIConfiguration, apiKey: String?, knownLatest: DrawDay?, maxPages: Int = 40) async throws -> [Draw] {
         guard let key = apiKey, !key.isEmpty else { throw LottoAPIError.missingKey }
-        let config = config.migrated()
-        let today = DrawDay(date: Date())
-        let from = knownLatest.map { $0.adding(days: 1) } ?? RuleBook.firstDrawDay
-        let days = Array(DrawMerger.expectedDrawDays(from: from, to: today).reversed().prefix(maxRequests))
-        var all: [DrawDay: Draw] = [:]
-        var empty = 0
-        for day in days {
-            try Task.checkCancellation()
-            guard let url = config.url(for: day) else { throw LottoAPIError.badURL }
-            var req = URLRequest(url: url)
-            req.setValue(key, forHTTPHeaderField: "secret")
-            req.setValue("application/json", forHTTPHeaderField: "accept")
-            let (data, http) = try await send(req)
-            if http.statusCode == 401 || http.statusCode == 403 { throw LottoAPIError.invalidKey }
-            var page: [Draw] = []
-            if (200..<300).contains(http.statusCode) { page = try LottoPLParser.parse(data) }
-            else if http.statusCode != 404 { throw LottoAPIError.http(http.statusCode) }
-            for d in page { all[d.day] = d }
-            empty = page.isEmpty ? empty + 1 : 0
-            if empty >= emptyStreak { break }
-            try await Task.sleep(for: delay)
+        let session = self.session
+        do {
+            return try await LottoHistoryFetcher.fetch(config: config, knownLatest: knownLatest, maxPages: maxPages) { url in
+                var req = URLRequest(url: url)
+                for (k, v) in LottoAPIConfiguration.authHeaders(key: key) { req.setValue(v, forHTTPHeaderField: k) }
+                return try await Self.send(req, session: session)
+            }
+        } catch let e as LottoAPIFetchError {
+            switch e {
+            case .badURL: throw LottoAPIError.badURL
+            case .invalidKey: throw LottoAPIError.invalidKey
+            case .http(let c): throw LottoAPIError.http(c)
+            }
         }
-        return all.values.sorted { $0.day < $1.day }
     }
 
-    private func send(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    /// HTTP 429/5xx: do 3 ponowień z rosnącym opóźnieniem.
+    private static func send(_ req: URLRequest, session: URLSession) async throws -> (Int, Data) {
         var attempt = 0
         while true {
             let (data, response): (Data, URLResponse)
@@ -71,7 +61,7 @@ struct LottoAPIClient {
                 try await Task.sleep(for: .seconds(1 << attempt))
                 continue
             }
-            return (data, http)
+            return (http.statusCode, data)
         }
     }
 }

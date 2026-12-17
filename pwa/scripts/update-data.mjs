@@ -24,18 +24,14 @@ if (imp >= 0) {
   incoming = file.endsWith('.json') ? fromJSON(text) : fromCSV(text, 'import: ' + path.basename(file));
   console.log(`Import z pliku ${file}: ${incoming.length} rekordów`);
 } else if (process.env.LOTTO_API_KEY) {
-  // API zwraca wyniki pojedynczego dnia: pierwsze uruchomienie pobiera całe archiwum dzień po dniu (~1500 zapytań,
-  // z przerwą 250 ms), kolejne – tylko dni po ostatnim zapisanym losowaniu oraz ewentualne luki.
+  // Bez danych lub z lukami: pełna historia stronami (by-gametype, ~11 zapytań po 100).
+  // W przeciwnym razie szybkie last-results-per-game i ewentualne dociągnięcie stron do ostatniego zapisanego losowania.
   const last = current.draws.at(-1)?.date || null;
-  const opts = { apiKey: process.env.LOTTO_API_KEY, baseURL: process.env.LOTTO_API_BASE || DEFAULT_API.baseURL,
-    template: process.env.LOTTO_HISTORY_TEMPLATE || DEFAULT_API.template, delayMs: 250,
-    onProgress: ({ day, requests, found }) => { if (requests % 100 === 0) console.log(`  … ${requests} zapytań, ostatnio ${day}, znaleziono ${found}`); } };
-  incoming = await fetchLottoHistory({ ...opts, stopAt: last });
   const gaps = last ? missingDraws(current.draws) : [];
-  if (gaps.length) {
-    console.log(`Uzupełnianie luk: ${gaps.length} dni`);
-    incoming = incoming.concat(await fetchLottoHistory({ ...opts, dates: gaps }));
-  }
+  if (gaps.length) console.log(`Luki w historii: ${gaps.length} dni – pobieram pełną historię`);
+  incoming = await fetchLottoHistory({ apiKey: process.env.LOTTO_API_KEY, baseURL: process.env.LOTTO_API_BASE || DEFAULT_API.baseURL,
+    template: process.env.LOTTO_HISTORY_TEMPLATE || DEFAULT_API.template, latest: process.env.LOTTO_LATEST_TEMPLATE || DEFAULT_API.latest,
+    stopAt: gaps.length ? null : last, onProgress: ({ index, found, total }) => console.log(`  strona ${index}: ${found} losowań${Number.isFinite(total) ? ' z ' + total : ''}`) });
   source = 'developers.lotto.pl (oficjalne API LOTTO)';
   console.log(`API LOTTO: pobrano ${incoming.length} losowań (od ${incoming[0]?.date ?? '–'} do ${incoming.at(-1)?.date ?? '–'})`);
 } else {

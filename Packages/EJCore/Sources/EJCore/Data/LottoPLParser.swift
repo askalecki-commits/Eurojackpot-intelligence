@@ -73,41 +73,118 @@ public enum LottoPLParser {
 
 /// Konfiguracja punktów końcowych API – szablony edytowalne w Ustawieniach (zaawansowane),
 /// aby ewentualną zmianę ścieżki w API można było poprawić bez aktualizacji aplikacji.
+///
+/// Zgodnie ze specyfikacją „LOTTO OpenAPI v1.0”, tag „Wyniki” (sprawdzona 2026-12-17):
+/// - `by-gametype?game=…&index=&size=&sort=&order=` – pełna historia gry, stronicowana (Pagination{totalRows, items}).
+///   Uwaga: parametr nazywa się `game`, nie `gameType`; `sort` to właściwość elementu w camelCase (`drawDate`).
+/// - `last-results-per-game?gameType=EuroJackpot` – ostatnie losowanie.
+/// - Klucz: nagłówek `secret` (securityScheme) oraz `Authorization: secret: <klucz>` (parametr operacji) – wysyłamy oba.
+/// - Odpowiedzi nie zawierają kwot kumulacji ani wygranych.
 public struct LottoAPIConfiguration: Codable, Hashable, Sendable {
     public var baseURL: String
-    /// Szablon zapytania o wyniki jednego dnia. Zmienna: {date} (dla zgodności także {index}, {size}).
+    /// Szablon strony historii. Zmienne: {index} (od 1), {size}.
     public var historyPathTemplate: String
+    /// Szablon zapytania o ostatnie losowanie (opcjonalny dla zgodności z zapisanymi ustawieniami).
+    public var latestPathTemplate: String?
     public var pageSize: Int
 
     public init(baseURL: String = "https://developers.lotto.pl",
                 historyPathTemplate: String = LottoAPIConfiguration.defaultTemplate,
+                latestPathTemplate: String? = LottoAPIConfiguration.defaultLatestTemplate,
                 pageSize: Int = 100) {
         self.baseURL = baseURL
         self.historyPathTemplate = historyPathTemplate
+        self.latestPathTemplate = latestPathTemplate
         self.pageSize = pageSize
     }
 
-    /// Ścieżka z oficjalnej specyfikacji OpenAPI (sprawdzona 2026-12-11): wyniki JEDNEGO dnia dla danej gry.
-    /// API nie ma zapytania o zakres dat – historię pobiera się dzień po dniu (tylko dni losowań).
-    public static let defaultTemplate = "/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC"
-    /// Wcześniejszy domyślny szablon (zakładał stronicowanie historii) – zapisane ustawienia są migrowane.
-    public static let legacyTemplates = ["/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC"]
+    public static let defaultTemplate = "/api/open/v1/lotteries/draw-results/by-gametype?game=EuroJackpot&index={index}&size={size}&sort=drawDate&order=DESC"
+    public static let defaultLatestTemplate = "/api/open/v1/lotteries/draw-results/last-results-per-game?gameType=EuroJackpot"
+    /// Wcześniejsze domyślne szablony – zapisane ustawienia są migrowane.
+    public static let legacyTemplates = [
+        "/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index={index}&size={size}&sort=DrawSystemId&order=DESC",
+        "/api/open/v1/lotteries/draw-results/by-date-per-game?gameType=EuroJackpot&drawDate={date}&index=1&size=10&sort=drawDate&order=DESC",
+    ]
 
     public func migrated() -> LottoAPIConfiguration {
         var c = self
         if c.historyPathTemplate.isEmpty || Self.legacyTemplates.contains(c.historyPathTemplate) { c.historyPathTemplate = Self.defaultTemplate }
+        if (c.latestPathTemplate ?? "").isEmpty { c.latestPathTemplate = Self.defaultLatestTemplate }
+        if c.pageSize <= 0 { c.pageSize = 100 }
         return c
     }
 
-    /// Adres zapytania o wyniki z danego dnia losowania.
-    public func url(for day: DrawDay) -> URL? { historyURL(index: 1, untilDay: day) }
-
-    public func historyURL(index: Int, untilDay: DrawDay) -> URL? {
+    public func historyURL(index: Int, untilDay: DrawDay = DrawDay(date: Date())) -> URL? {
         let path = historyPathTemplate
             .replacingOccurrences(of: "{index}", with: String(index))
-            .replacingOccurrences(of: "{size}", with: "10")
+            .replacingOccurrences(of: "{size}", with: String(pageSize))
             .replacingOccurrences(of: "{date}", with: untilDay.iso)
+        return url(path)
+    }
+
+    public func latestURL() -> URL? { latestPathTemplate.flatMap { url($0) } }
+
+    private func url(_ path: String) -> URL? {
         guard baseURL.hasPrefix("https://") else { return nil } // tylko szyfrowane połączenia
         return URL(string: baseURL + path)
+    }
+
+    /// Nagłówki uwierzytelnienia (oba warianty ze specyfikacji).
+    public static func authHeaders(key: String) -> [String: String] {
+        ["secret": key, "Authorization": "secret: \(key)", "accept": "application/json"]
+    }
+}
+
+public enum LottoAPIFetchError: Error, Equatable, Sendable {
+    case badURL, invalidKey, http(Int)
+}
+
+/// Logika pobierania niezależna od sieci (transport wstrzykiwany – testowalna w `swift test`).
+public enum LottoHistoryFetcher {
+    /// Transport: URL → (kod HTTP, treść).
+    public typealias Transport = @Sendable (URL) async throws -> (Int, Data)
+
+    /// - `knownLatest` != nil: najpierw `last-results-per-game`; brak luki → koniec, inaczej strony historii do `knownLatest`.
+    /// - `knownLatest` == nil: pełna historia stronami (`by-gametype`, sort drawDate DESC) do końca listy.
+    public static func fetch(config: LottoAPIConfiguration, knownLatest: DrawDay?, maxPages: Int = 40,
+                             transport: Transport) async throws -> [Draw] {
+        let config = config.migrated()
+        var all: [DrawDay: Draw] = [:]
+        if let known = knownLatest, let latestURL = config.latestURL() {
+            let page = try await get(latestURL, transport) ?? []
+            guard let top = page.last, top.day > known else { return [] }
+            for d in page { all[d.day] = d }
+            if DrawMerger.expectedDrawDays(from: known.adding(days: 1), to: top.day).count <= 1 {
+                return all.values.sorted { $0.day < $1.day }
+            }
+        }
+        for index in 1...maxPages {
+            try Task.checkCancellation()
+            guard let url = config.historyURL(index: index) else { throw LottoAPIFetchError.badURL }
+            let (status, data) = try await transport(url)
+            try check(status)
+            if status == 404 { break }
+            let page = try LottoPLParser.parse(data)
+            let fresh = page.filter { all[$0.day] == nil }
+            for d in page { all[d.day] = d }
+            if page.isEmpty || fresh.isEmpty { break }
+            if let known = knownLatest, let oldest = page.first, oldest.day <= known { break }
+            if let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if (meta["showMorePossible"] as? Bool) == false { break }
+                if let total = meta["totalRows"] as? Int, index * config.pageSize >= total { break }
+            }
+        }
+        return all.values.filter { knownLatest == nil || $0.day > knownLatest! }.sorted { $0.day < $1.day }
+    }
+
+    private static func check(_ status: Int) throws {
+        if status == 401 || status == 403 { throw LottoAPIFetchError.invalidKey }
+        if status != 404 && !(200..<300).contains(status) { throw LottoAPIFetchError.http(status) }
+    }
+
+    private static func get(_ url: URL, _ transport: Transport) async throws -> [Draw]? {
+        let (status, data) = try await transport(url)
+        try check(status)
+        return status == 404 ? nil : try LottoPLParser.parse(data)
     }
 }

@@ -121,11 +121,11 @@ async function syncBundled() {
   return r;
 }
 async function syncApi() {
-  // API zwraca wyniki pojedynczego dnia. W przeglądarce pobieramy tylko brakujące ostatnie losowania
-  // (pełne archiwum pobiera GitHub Actions do data/draws.json).
+  // Prawdziwe dane bez luk → szybkie last-results-per-game; brak danych → pełna historia stronami (by-gametype).
   const real = S.draws.filter((d) => !isSynthetic(d));
+  const gaps = real.length ? missingDraws(real) : [];
   const draws = await fetchLottoHistory({ apiKey: S.settings.apiKey, baseURL: S.settings.apiBase, template: S.settings.apiTemplate,
-    stopAt: real.at(-1)?.date || null, maxRequests: real.length ? 200 : 30, delayMs: 150 });
+    stopAt: gaps.length ? null : real.at(-1)?.date || null });
   return applyIncoming(draws);
 }
 async function sync(manual = false) {
