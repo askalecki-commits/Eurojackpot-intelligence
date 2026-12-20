@@ -14,8 +14,15 @@ const { chromium, devices } = pw;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.csv': 'text/csv' };
+// Scenariusze 1–24 startują od pustej bazy (deterministycznie, niezależnie od opublikowanych danych);
+// ostatni scenariusz włącza prawdziwy plik pwa/data/draws.json.
+let realData = false;
+const EMPTY = JSON.stringify({ format: 'eurojackpot-intelligence/draws', version: 1, draws: [] });
 const server = http.createServer((req, res) => {
-  const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (!realData && pathname.endsWith('/data/draws.json')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(EMPTY); }
+  if (!realData && pathname.endsWith('/data/learning-state.json')) { res.writeHead(404); return res.end(); }
+  const p = path.join(root, pathname);
   const file = p.endsWith('/') ? path.join(p, 'index.html') : p;
   if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
@@ -230,6 +237,21 @@ await step('tryb offline (service worker)', async () => {
   await go('#/generator'); await page.click('#genBtn');
   if ((await page.locator('#genOut .card').count()) < 1) throw new Error('generator offline');
   await ctx.setOffline(false);
+});
+await step('prawdziwe dane z pliku wyników (bez klucza)', async () => {
+  const file = JSON.parse(fs.readFileSync(path.join(root, 'data/draws.json'), 'utf8'));
+  if (!file.draws.length) return; // repozytorium bez danych – nic do sprawdzenia
+  realData = true;
+  const ctx2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'pl-PL', timezoneId: 'Europe/Warsaw' });
+  const p2 = await ctx2.newPage();
+  p2.on('pageerror', (e) => errors.push('pageerror(2): ' + e.message));
+  await p2.goto(base); await p2.waitForSelector('#tabbar a');
+  await p2.waitForFunction((n) => window.__eji?.S.draws.length === n, file.draws.length, { timeout: 20000 });
+  const synthetic = await p2.evaluate(() => window.__eji.S.draws.filter((d) => /SYNTETYCZNE/.test(d.source || '')).length);
+  if (synthetic) throw new Error('dane syntetyczne w prawdziwym pliku');
+  const tx = await p2.locator('#view').textContent();
+  if (/Brak losowań/.test(tx)) throw new Error('pulpit pusty mimo danych');
+  await ctx2.close(); realData = false;
 });
 await step('brak błędów JavaScript w konsoli', async () => { if (errors.length) throw new Error(errors.slice(0, 5).join(' | ')); });
 
