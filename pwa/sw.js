@@ -1,7 +1,7 @@
 // Service worker: aplikacja działa offline. Pliki aplikacji – cache-first (wersjonowany),
 // dane wyników (data/*.json) – network-first z kopią offline.
 const VERSION = 'eji-v1.0.0';
-const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/store.js', 'js/i18n.js', 'js/charts.js', 'js/worker.js', 'js/demo.js',
+const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/store.js', 'js/auth.js', 'js/i18n.js', 'js/charts.js', 'js/worker.js', 'js/demo.js',
   'js/core/math.js', 'js/core/rng.js', 'js/core/rules.js', 'js/core/data.js', 'js/core/stats.js', 'js/core/models.js', 'js/core/backtest.js',
   'js/core/generator.js', 'js/core/montecarlo.js', 'js/core/ledger.js', 'js/core/learning.js', 'js/core/budget.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];

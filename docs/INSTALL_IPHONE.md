@@ -20,7 +20,11 @@ początkowego jak zwykła aplikacja, z ikoną, pełnym ekranem i pracą offline.
      LOTTO Bayern; klucz LOTTO (patrz [LOTTO_API_KEY.md](LOTTO_API_KEY.md)) jest opcjonalny,
    - albo: *Historia losowań → Importuj CSV/JSON* (plik z innego źródła),
    - albo, tylko do wypróbowania: *Pulpit → Wczytaj przykładowe dane SYNTETYCZNE* (wyraźnie oznaczone, zostaną zastąpione prawdziwymi).
-5. (Opcjonalnie) *Więcej → Ustawienia → Blokada Face ID*.
+5. Przy pierwszym uruchomieniu aplikacja proponuje **utworzenie konta (login + hasło)**. Dane na telefonie są wtedy
+   szyfrowane, a aplikacja pyta o hasło przy każdym uruchomieniu i po 5 minutach w tle. Logowanie można też włączyć
+   później: *Więcej → Ustawienia → Logowanie*. Hasła nie da się odzyskać – zapisz je np. w menedżerze haseł iPhone'a
+   (Safari zaproponuje to sam). Strona i wyniki losowań są publiczne; logowanie chroni Twoje dane na telefonie.
+6. (Opcjonalnie, bez logowania) *Więcej → Ustawienia → Blokada Face ID*.
 
 Co warto wiedzieć:
 - Wszystkie dane (zestawy, budżet, ustawienia) są zapisane **tylko na telefonie** (IndexedDB). Zrób kopię:

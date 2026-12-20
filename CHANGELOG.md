@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0] – 2026-12-20
+
+### Dodano – logowanie w PWA
+- Lokalne konto: login + hasło (min. 8 znaków). Przy pierwszym uruchomieniu propozycja utworzenia konta
+  (można pominąć i włączyć później w *Ustawienia → Logowanie*).
+- Szyfrowanie wszystkich danych w IndexedDB (AES-256-GCM); klucz danych zaszyfrowany kluczem z hasła
+  (PBKDF2-SHA-256, 310 000 iteracji, losowa sól, AES-KW). Hasło nie jest nigdzie zapisywane ani wysyłane.
+- Wylogowanie, zmiana hasła, wyłączenie logowania (odszyfrowanie danych), „Nie pamiętam hasła” (usunięcie
+  zaszyfrowanych danych – wyniki losowań pobierają się ponownie).
+- Ochrona przed zgadywaniem (po 5 błędach rosnące opóźnienie) i automatyczne wylogowanie po 5 min w tle.
+- Ograniczenie: strona i wyniki losowań są publiczne (GitHub Pages); logowanie chroni dane użytkownika na telefonie.
+
 ## [1.3.0] – 2026-12-20
 
 ### Dodano – źródło wyników bez klucza

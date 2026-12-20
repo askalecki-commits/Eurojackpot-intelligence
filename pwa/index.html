@@ -17,6 +17,21 @@
   <title>EuroJackpot Intelligence</title>
 </head>
 <body>
+  <div id="auth" class="lock" hidden>
+    <img src="icons/icon-192.png" alt="" width="80" height="80">
+    <h1>EuroJackpot Intelligence</h1>
+    <form id="authForm" class="authform" autocomplete="on">
+      <h2 id="authTitle">Logowanie</h2>
+      <p id="authInfo" class="small"></p>
+      <label class="f">Login<input id="authLogin" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label class="f">Hasło<input id="authPass" name="password" type="password" autocomplete="current-password" required></label>
+      <label class="f" id="authPass2Row" hidden>Powtórz hasło<input id="authPass2" type="password" autocomplete="new-password"></label>
+      <button id="authSubmit" class="btn primary" type="submit">Zaloguj</button>
+      <p id="authMsg" class="authmsg" role="alert"></p>
+      <button id="authSkip" class="btn sm" type="button" hidden>Kontynuuj bez logowania</button>
+      <button id="authForgot" class="btn sm" type="button" hidden>Nie pamiętam hasła</button>
+    </form>
+  </div>
   <div id="lock" class="lock" hidden>
     <img src="icons/icon-192.png" alt="" width="96" height="96">
     <h1>EuroJackpot Intelligence</h1>

@@ -92,3 +92,13 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .k-promotion { color: var(--ok); } .k-rollback, .k-warning { color: var(--bad); } .k-rejection { color: var(--muted); }
 .kv div:nth-child(even) { overflow-wrap: anywhere; }
 input[type=range] { accent-color: var(--gold); }
+
+/* logowanie */
+#auth { justify-content: safe center; overflow-y: auto; }
+.authform { width: 100%; max-width: 360px; text-align: left; background: rgba(255,255,255,.06); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.authform h2 { margin: 0; color: #fff; }
+.authform .f { color: #fff; }
+.authform input { width: 100%; }
+.authform .small { color: #dfe6f3; margin: 0; }
+.authmsg { color: #ffb4b4; min-height: 1.2em; margin: 0; }
+.authform .btn.sm { background: transparent; color: #dfe6f3; border: 1px solid rgba(255,255,255,.3); }

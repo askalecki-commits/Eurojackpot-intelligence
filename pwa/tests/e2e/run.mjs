@@ -53,6 +53,10 @@ const expectText = async (s) => { const tx = await text(); if (!tx.includes(s)) 
 
 await step('start i pusty pulpit', async () => {
   await page.goto(base);
+  // pierwsze uruchomienie: propozycja utworzenia konta – tu pomijamy (logowanie testowane osobno)
+  await page.waitForSelector('#auth:not([hidden])');
+  if (!(await page.locator('#authTitle').textContent()).includes('Utwórz konto')) throw new Error('brak ekranu tworzenia konta');
+  await page.click('#authSkip');
   await page.waitForSelector('#tabbar a');
   await expectText('Brak losowań');
   if ((await page.locator('#tabbar a').count()) !== 5) throw new Error('5 zakładek');
@@ -238,6 +242,34 @@ await step('tryb offline (service worker)', async () => {
   if ((await page.locator('#genOut .card').count()) < 1) throw new Error('generator offline');
   await ctx.setOffline(false);
 });
+await step('logowanie: konto, szyfrowanie danych, błędne i poprawne hasło, wyłączenie', async () => {
+  await go('#/settings');
+  await page.click('#aOn');
+  await page.waitForSelector('#auth:not([hidden])');
+  await page.fill('#authLogin', 'TheRock'); await page.fill('#authPass', 'krotkie'); await page.fill('#authPass2', 'krotkie');
+  await page.click('#authSubmit');
+  if (!/co najmniej 8/.test(await page.locator('#authMsg').textContent())) throw new Error('brak walidacji długości hasła');
+  await page.fill('#authPass', 'Tajne-Haslo-1'); await page.fill('#authPass2', 'Tajne-Haslo-1');
+  await page.click('#authSubmit');
+  await page.waitForSelector('#auth', { state: 'hidden', timeout: 15000 });
+  await page.waitForFunction(() => /Zalogowano jako/.test(document.querySelector('#authCard')?.textContent || ''));
+  const raw = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('eji'); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('bets'); g.onsuccess = () => res({ enc: g.result?.__enc === 1, plain: JSON.stringify(g.result || '').includes('note') }); }; }));
+  if (!raw.enc) throw new Error('dane nie są zaszyfrowane');
+  await page.reload();
+  await page.waitForSelector('#auth:not([hidden])');
+  if (!(await page.locator('#authTitle').textContent()).includes('Logowanie')) throw new Error('brak ekranu logowania');
+  await page.fill('#authLogin', 'therock'); await page.fill('#authPass', 'zle-haslo-123'); await page.click('#authSubmit');
+  await page.waitForFunction(() => /Nieprawidłowy/.test(document.querySelector('#authMsg').textContent), null, { timeout: 15000 });
+  await page.fill('#authPass', 'Tajne-Haslo-1'); await page.click('#authSubmit');
+  await page.waitForSelector('#auth', { state: 'hidden', timeout: 15000 });
+  await page.waitForFunction(() => window.__eji?.S.draws.length > 900 && window.__eji.S.bets.length === 1 && window.__eji.S.favorites.length === 1);
+  await go('#/settings');
+  await page.click('#aOff'); await page.click('#dialog button[value="yes"]');
+  await page.waitForFunction(() => /Włącz logowanie/.test(document.querySelector('#authCard')?.textContent || ''));
+  await page.reload(); await page.waitForSelector('#tabbar a');
+  if (await page.locator('#auth').isVisible()) throw new Error('logowanie nadal wymagane po wyłączeniu');
+  await page.waitForFunction(() => window.__eji?.S.bets.length === 1);
+});
 await step('prawdziwe dane z pliku wyników (bez klucza)', async () => {
   const file = JSON.parse(fs.readFileSync(path.join(root, 'data/draws.json'), 'utf8'));
   if (!file.draws.length) return; // repozytorium bez danych – nic do sprawdzenia
@@ -245,7 +277,9 @@ await step('prawdziwe dane z pliku wyników (bez klucza)', async () => {
   const ctx2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'pl-PL', timezoneId: 'Europe/Warsaw' });
   const p2 = await ctx2.newPage();
   p2.on('pageerror', (e) => errors.push('pageerror(2): ' + e.message));
-  await p2.goto(base); await p2.waitForSelector('#tabbar a');
+  await p2.goto(base);
+  await p2.waitForSelector('#auth:not([hidden])'); await p2.click('#authSkip');
+  await p2.waitForSelector('#tabbar a');
   await p2.waitForFunction((n) => window.__eji?.S.draws.length === n, file.draws.length, { timeout: 20000 });
   const synthetic = await p2.evaluate(() => window.__eji.S.draws.filter((d) => /SYNTETYCZNE/.test(d.source || '')).length);
   if (synthetic) throw new Error('dane syntetyczne w prawdziwym pliku');

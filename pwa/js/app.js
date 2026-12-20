@@ -1,5 +1,6 @@
 // EuroJackpot Intelligence – PWA. Ten sam silnik co w aplikacji iOS (port EJCore), działa offline na iPhonie.
 import * as store from './store.js';
+import * as auth from './auth.js';
 import { t, setLang, getLang } from './i18n.js';
 import { bars, lines, heatmap } from './charts.js';
 import { CURRENT, RULES, rulesFor, combinations, anyPrizeProbability, nextDrawDay, tiers, tierOf } from './core/rules.js';
@@ -580,9 +581,15 @@ VIEWS.settings = (root) => {
   const st = S.settings;
   root.innerHTML = `<div class="card"><label class="f">${t('Język')}<select id="sLang"><option value="pl" ${st.lang === 'pl' ? 'selected' : ''}>Polski</option><option value="en" ${st.lang === 'en' ? 'selected' : ''}>English</option></select></label>
     <label class="f">${t('Motyw')}<select id="sTheme">${['system', 'light', 'dark'].map((v) => `<option value="${v}" ${st.theme === v ? 'selected' : ''}>${t({ system: 'systemowy', light: 'jasny', dark: 'ciemny' }[v])}</option>`).join('')}</select></label>
-    <label class="f"><input type="checkbox" id="sFace" ${st.faceId ? 'checked' : ''}> ${t('Blokada Face ID / Touch ID')}</label>
-    <p class="small muted">Lokalna blokada przez WebAuthn (biometria urządzenia). Chroni przed przypadkowym podglądem – dane i tak nie opuszczają telefonu.</p>
+    ${S.auth ? '' : `<label class="f"><input type="checkbox" id="sFace" ${st.faceId ? 'checked' : ''}> ${t('Blokada Face ID / Touch ID')}</label>
+    <p class="small muted">Lokalna blokada przez WebAuthn (biometria urządzenia). Chroni przed przypadkowym podglądem – dane i tak nie opuszczają telefonu.</p>`}
     <label class="f"><input type="checkbox" id="sAuto" ${st.autoLearn ? 'checked' : ''}> ${t('Automatyczne uczenie lokalne po nowych losowaniach')}</label></div>
+    <div class="card" id="authCard"><h2>${t('Logowanie')}</h2>${S.auth
+      ? `<p class="small">${t('Zalogowano jako')} <b>${esc(S.auth.login)}</b>. ${t('Dane na tym urządzeniu są zaszyfrowane (AES-256) kluczem z Twojego hasła.')}</p>
+        <div class="row"><button class="btn" id="aLogout">${t('Wyloguj')}</button><button class="btn" id="aChange">${t('Zmień hasło')}</button><button class="btn danger" id="aOff">${t('Wyłącz logowanie')}</button></div>`
+      : `<p class="small">${t('Ustaw login i hasło – aplikacja będzie o nie pytać przy każdym uruchomieniu, a Twoje dane (zestawy, budżet, ustawienia) zostaną zaszyfrowane na tym urządzeniu.')}</p>
+        <button class="btn primary" id="aOn">${t('Włącz logowanie')}</button>`}
+      <p class="small muted">${t('Hasło nie jest nigdzie wysyłane ani zapisywane. Jeśli je zapomnisz, dane z tego urządzenia trzeba będzie usunąć (wyniki losowań pobiorą się ponownie). Sama strona i wyniki losowań pozostają publiczne.')}</p></div>
     <div class="card"><h2>${t('Źródło danych')}</h2><p class="small">1. ${t('Wyniki z repozytorium (aktualizowane automatycznie po losowaniach)')}<br>2. ${t('Bezpośrednio z API LOTTO (wymaga klucza; może być blokowane przez CORS)')}</p>
       <label class="f">${t('Klucz API LOTTO (opcjonalnie)')}<input id="sKey" type="password" autocomplete="off" value="${esc(st.apiKey)}"></label><p class="small muted">${t('Klucz zostaje tylko na tym urządzeniu.')}</p>
       <details><summary class="small">Zaawansowane: punkt końcowy API</summary><label class="f">Base URL<input id="sBase" value="${esc(st.apiBase)}"></label><label class="f">Szablon ścieżki<textarea id="sTpl" rows="3">${esc(st.apiTemplate)}</textarea></label></details></div>
@@ -594,18 +601,25 @@ VIEWS.settings = (root) => {
   $('#sKey').onchange = async (e) => { st.apiKey = e.target.value.trim(); await saveSettings(); toast(t('Zapisano')); };
   $('#sBase').onchange = async (e) => { if (!/^https:\/\//.test(e.target.value)) return toast('Wymagany adres https://'); st.apiBase = e.target.value.trim(); await saveSettings(); };
   $('#sTpl').onchange = async (e) => { st.apiTemplate = e.target.value.trim(); await saveSettings(); };
-  $('#sFace').onchange = async (e) => {
+  $('#aOn')?.addEventListener('click', async () => { if (await authScreen('setup', { cancellable: true })) { toast(t('Logowanie włączone')); route(); } });
+  $('#aLogout')?.addEventListener('click', () => auth.logout());
+  $('#aChange')?.addEventListener('click', async () => { if (await authScreen('change', { cancellable: true })) toast(t('Hasło zmienione')); });
+  $('#aOff')?.addEventListener('click', async () => {
+    if (!(await confirmDialog(t('Wyłączyć logowanie? Dane zostaną odszyfrowane na tym urządzeniu.')))) return;
+    await auth.disable(); S.auth = null; localStorage.setItem(SKIP_KEY, '1'); toast(t('Logowanie wyłączone')); route();
+  });
+  $('#sFace') && ($('#sFace').onchange = async (e) => {
     if (e.target.checked) {
       try { st.credId = await registerBiometric(); st.faceId = true; toast(t('Zapisano')); } catch (err) { e.target.checked = false; toast('Biometria niedostępna: ' + err.message, 4000); }
     } else { st.faceId = false; st.credId = null; }
     await saveSettings();
-  };
+  });
   $('#bkExp').onclick = async () => download(`eji-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ format: 'eurojackpot-intelligence/backup', version: 1, createdAt: new Date().toISOString(), data: await store.exportAll() }), 'application/json');
   $('#bkImp').onclick = async () => {
     const f = await pickFile('.json,application/json'); if (!f) return;
     try { const obj = JSON.parse(await f.text()); if (obj.format !== 'eurojackpot-intelligence/backup') throw new Error('nieznany format'); await store.importAll(obj.data); await load(); toast(t('Zapisano')); route(); } catch (err) { toast('Błąd: ' + err.message, 4000); }
   };
-  $('#wipe').onclick = async () => { if (await confirmDialog(t('Czy na pewno usunąć wszystkie dane z tego urządzenia?'))) { await store.clearAll(); await load(); toast(t('Usunięto')); route(); } };
+  $('#wipe').onclick = async () => { if (await confirmDialog(t('Czy na pewno usunąć wszystkie dane z tego urządzenia?'))) { await store.clearAll(); store.setKey(null); S.auth = null; await load(); toast(t('Usunięto')); route(); } };
 };
 
 // ---------- biometria (WebAuthn, weryfikacja lokalna) ----------
@@ -631,6 +645,67 @@ async function lockGate() {
   });
 }
 
+// ---------- logowanie (lokalne konto, szyfrowanie danych) ----------
+const SKIP_KEY = 'eji-auth-skip';
+/** Ekran logowania. mode: login | setup | change. Zwraca true po sukcesie, false po rezygnacji. */
+function authScreen(mode, { cancellable = false } = {}) {
+  const box = $('#auth'), form = $('#authForm'), msg = $('#authMsg');
+  const L = $('#authLogin'), P = $('#authPass'), P2 = $('#authPass2');
+  const titles = { login: t('Logowanie'), setup: t('Utwórz konto'), change: t('Zmień hasło') };
+  $('#authTitle').textContent = titles[mode];
+  $('#authInfo').textContent = mode === 'setup' ? t('Login i hasło zabezpieczą aplikację na tym telefonie. Dane zostaną zaszyfrowane.')
+    : mode === 'change' ? t('Podaj obecne hasło, a potem nowe (dwa razy).') : '';
+  $('#authPass2Row').hidden = mode === 'login';
+  P.autocomplete = mode === 'setup' ? 'new-password' : 'current-password';
+  P.placeholder = mode === 'change' ? t('obecne hasło') : '';
+  P2.placeholder = mode === 'change' ? t('nowe hasło') : '';
+  $('#authSubmit').textContent = mode === 'login' ? t('Zaloguj') : mode === 'setup' ? t('Utwórz konto') : t('Zmień hasło');
+  $('#authSkip').hidden = !(mode === 'setup' || cancellable);
+  $('#authSkip').textContent = cancellable ? t('Anuluj') : t('Kontynuuj bez logowania');
+  $('#authForgot').hidden = mode !== 'login';
+  L.value = S.auth?.login || ''; P.value = ''; P2.value = ''; msg.textContent = '';
+  box.hidden = false; (L.value ? P : L).focus();
+  return new Promise((resolve) => {
+    const done = (ok) => { box.hidden = true; form.onsubmit = null; resolve(ok); };
+    $('#authSkip').onclick = () => { if (!cancellable) localStorage.setItem(SKIP_KEY, '1'); done(false); };
+    $('#authForgot').onclick = async () => {
+      if (!(await confirmDialog(t('Hasła nie da się odzyskać. Usunąć zaszyfrowane dane z tego urządzenia i utworzyć nowe konto? Wyniki losowań pobiorą się ponownie; zestawy, budżet i ustawienia zostaną utracone.')))) return;
+      await store.clearAll(); auth.resetFailures(); localStorage.removeItem(SKIP_KEY); location.reload();
+    };
+    form.onsubmit = async (e) => {
+      e.preventDefault(); msg.textContent = '';
+      const wait = auth.lockoutRemaining();
+      if (wait) { msg.textContent = t('Zbyt wiele prób. Spróbuj za {s} s.', { s: Math.ceil(wait / 1000) }); return; }
+      $('#authSubmit').disabled = true;
+      try {
+        if (mode === 'setup') {
+          const err = auth.checkNew(L.value, P.value, P2.value); if (err) throw new Error(t(err));
+          await auth.createAccount(L.value, P.value);
+          localStorage.removeItem(SKIP_KEY);
+        } else if (mode === 'change') {
+          const err = auth.checkNew(L.value, P2.value, P2.value); if (err) throw new Error(t(err));
+          await auth.changePassword(L.value, P.value, P2.value);
+        } else {
+          try { await auth.login(L.value, P.value); } catch (er) { auth.recordFailure(); throw er; }
+        }
+        auth.resetFailures(); S.auth = await auth.getAuth(); done(true);
+      } catch (er) { msg.textContent = t(er.message); } finally { $('#authSubmit').disabled = false; }
+    };
+  });
+}
+/** Brama przy starcie: logowanie, a przy pierwszym uruchomieniu – propozycja utworzenia konta. */
+async function authGate() {
+  S.auth = await auth.getAuth();
+  if (S.auth) { while (!(await authScreen('login'))) { /* logowanie wymagane */ } return; }
+  if (!localStorage.getItem(SKIP_KEY)) await authScreen('setup');
+}
+/** Po 5 minutach w tle aplikacja z kontem wymaga ponownego zalogowania. */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (S.auth && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) auth.logout();
+});
+
 // ---------- start ----------
 async function load() {
   S.settings = { ...DEFAULT_SETTINGS, ...(await store.get('settings', {})) };
@@ -644,8 +719,9 @@ async function load() {
   applySettings();
 }
 async function init() {
+  await authGate();
   await load();
-  await lockGate();
+  if (!S.auth) await lockGate();
   window.addEventListener('hashchange', route);
   window.addEventListener('online', badge); window.addEventListener('offline', badge);
   badge();
