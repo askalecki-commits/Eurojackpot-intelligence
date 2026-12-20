@@ -6,7 +6,7 @@ SwiftData, Swift Charts) budowana i testowana w GitHub Actions na macOS.
 
 **Na iPhonie bez Maca:** https://askalecki-commits.github.io/Eurojackpot-intelligence/ → Safari → Udostępnij →
 Do ekranu początkowego. Pełna instrukcja: [docs/INSTALL_IPHONE.md](docs/INSTALL_IPHONE.md).
-Klucz API LOTTO: [docs/LOTTO_API_KEY.md](docs/LOTTO_API_KEY.md).
+Źródło danych działa bez klucza (archiwum LOTTO Bayern); opcjonalny klucz API LOTTO: [docs/LOTTO_API_KEY.md](docs/LOTTO_API_KEY.md).
 
 Aplikacja pobiera wyniki, testuje hipotezy statystyczne, porównuje modele (statystyczne i ML) z generatorem
 losowym metodą walk-forward, prowadzi niemodyfikowalny rejestr prognoz i kontroluje wydatki.
@@ -44,10 +44,12 @@ Szczegóły: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
 ## Dane
 
-Oficjalne źródło: API Totalizatora Sportowego `https://developers.lotto.pl` (bezpłatny klucz wydawany przez LOTTO,
-wpisywany w Ustawieniach i przechowywany w pęku kluczy). Awaryjnie: import CSV/JSON
-(format: `date,draw_number,m1..m5,e1,e2,jackpot,currency,source`). Pełna historia może zostać pobrana skryptem
-`LOTTO_API_KEY=… python -m ej_analytics.fetch eurojackpot.csv` i zaimportowana w zakładce *Historia losowań*.
+Główne źródło, **bez klucza**: oficjalne archiwum wyników LOTTO Bayern (organizator Eurojackpot w Niemczech),
+`archiv_eurojackpot.zip` – pełna historia od 23.03.2012. GitHub Actions pobiera je po każdym losowaniu, waliduje
+regułami gry i publikuje jako `pwa/data/draws.json`; z tego pliku korzystają PWA i aplikacja iOS.
+Opcjonalnie: API Totalizatora Sportowego `https://developers.lotto.pl` (bezpłatny klucz wydawany przez LOTTO, patrz
+[docs/LOTTO_API_KEY.md](docs/LOTTO_API_KEY.md)). Awaryjnie: import CSV/JSON
+(format: `date,draw_number,m1..m5,e1,e2,jackpot,currency,source`). Skrypt: `python -m ej_analytics.fetch eurojackpot.csv`.
 
 ## Status
 

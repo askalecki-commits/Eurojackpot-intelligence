@@ -311,7 +311,7 @@
 "settings.language" = "Language";
 "settings.light" = "Light";
 "settings.passcode" = "Device passcode";
-"settings.privacy" = "No account. Data stays on device; financial data never leaves it. The only network connection: HTTPS to developers.lotto.pl.";
+"settings.privacy" = "No account. Data stays on device; financial data never leaves it. Network connections (HTTPS only): the results file on GitHub Pages (from the LOTTO Bayern archive) and – if you add a key – developers.lotto.pl.";
 "settings.reset" = "Reset to default";
 "settings.saved" = "Saved.";
 "settings.security" = "Security";

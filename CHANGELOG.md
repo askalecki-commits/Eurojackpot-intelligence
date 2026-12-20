@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0] – 2026-12-20
+
+### Dodano – źródło wyników bez klucza
+- Wszystkie metody developers.lotto.pl wymagają klucza, a LOTTO nie odpowiedziało na prośbę o klucz. Głównym źródłem
+  jest teraz **oficjalne archiwum LOTTO Bayern** (`archiv_eurojackpot.zip`, plik TXT: data + 5 liczb + 2 liczby Euro).
+- GitHub Actions pobiera archiwum po każdym losowaniu (parser bez zależności, w tym odczyt ZIP), waliduje rekordy
+  regułami gry i publikuje `pwa/data/draws.json`. Pierwszy przebieg: **1017 losowań 23.03.2012 – 18.12.2026,
+  0 odrzuconych**; losowanie z 18.12.2026 zgodne z wynikami podanymi w prasie.
+- Aplikacja iOS pobiera ten plik z GitHub Pages (`FeedParser`, bez klucza); API LOTTO pozostaje opcjonalne.
+- Python: `fetch_bayern_archive`, `parse_bayern_archive`; `python -m ej_analytics.fetch` działa bez klucza.
+- Workflow „Aktualizacja wyników i uczenie”: opcja `dry_run` (sprawdzenie źródeł bez zapisu).
+
 ## [1.2.0] – 2026-12-17
 
 ### Zmieniono – integracja z oficjalnym API LOTTO (specyfikacja „LOTTO OpenAPI v1.0”, tag „Wyniki”)

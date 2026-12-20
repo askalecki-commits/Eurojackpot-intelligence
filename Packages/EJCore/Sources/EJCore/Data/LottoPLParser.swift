@@ -86,6 +86,8 @@ public struct LottoAPIConfiguration: Codable, Hashable, Sendable {
     public var historyPathTemplate: String
     /// Szablon zapytania o ostatnie losowanie (opcjonalny dla zgodności z zapisanymi ustawieniami).
     public var latestPathTemplate: String?
+    /// Plik wyników bez klucza (GitHub Pages, aktualizowany przez GitHub Actions z archiwum LOTTO Bayern).
+    public var feedURL: String?
     public var pageSize: Int
 
     public init(baseURL: String = "https://developers.lotto.pl",
@@ -95,6 +97,7 @@ public struct LottoAPIConfiguration: Codable, Hashable, Sendable {
         self.baseURL = baseURL
         self.historyPathTemplate = historyPathTemplate
         self.latestPathTemplate = latestPathTemplate
+        self.feedURL = FeedParser.defaultURL
         self.pageSize = pageSize
     }
 
@@ -111,6 +114,7 @@ public struct LottoAPIConfiguration: Codable, Hashable, Sendable {
         if c.historyPathTemplate.isEmpty || Self.legacyTemplates.contains(c.historyPathTemplate) { c.historyPathTemplate = Self.defaultTemplate }
         if (c.latestPathTemplate ?? "").isEmpty { c.latestPathTemplate = Self.defaultLatestTemplate }
         if c.pageSize <= 0 { c.pageSize = 100 }
+        if c.feedURL == nil { c.feedURL = FeedParser.defaultURL }
         return c
     }
 
@@ -123,6 +127,11 @@ public struct LottoAPIConfiguration: Codable, Hashable, Sendable {
     }
 
     public func latestURL() -> URL? { latestPathTemplate.flatMap { url($0) } }
+
+    public func feed() -> URL? {
+        guard let f = feedURL, f.hasPrefix("https://") else { return nil }
+        return URL(string: f)
+    }
 
     private func url(_ path: String) -> URL? {
         guard baseURL.hasPrefix("https://") else { return nil } // tylko szyfrowane połączenia

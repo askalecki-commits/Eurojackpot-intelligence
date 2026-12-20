@@ -191,6 +191,47 @@ def expected_draw_days(start: dt.date, end: dt.date) -> list[dt.date]:
     return out
 
 
+BAYERN_ARCHIVE_URL = "https://www.lotto-bayern.de/static/gamebroker_2/de/download_files/archiv_eurojackpot.zip"
+BAYERN_SOURCE = "LOTTO Bayern – archiwum Eurojackpot"
+
+
+def parse_bayern_archive(text: str) -> tuple[list[Draw], list[str]]:
+    """Plik TXT z oficjalnego archiwum LOTTO Bayern: wiersz „DD MM RRRR” + 5 liczb głównych + 2 liczby Euro.
+    Wiersze niezgodne z zasadami gry są odrzucane (zwracane osobno)."""
+    import re
+    found: dict[dt.date, Draw] = {}
+    rejected: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not re.match(r"^\d{1,2}[\s.;,]+\d{1,2}[\s.;,]+\d{4}\b", line):
+            continue
+        t = [int(x) for x in re.findall(r"\d+", line)]
+        try:
+            d = Draw(day=dt.date(t[2], t[1], t[0]), main=sorted(t[3:8]), euro=sorted(t[8:10]), source=BAYERN_SOURCE)
+        except (ValueError, IndexError):
+            rejected.append(line)
+            continue
+        r = rules_for(d.day)
+        if len(t) < 10 or validate(d) or (r and d.day.isoweekday() not in r.weekdays):
+            rejected.append(line)
+            continue
+        found[d.day] = d
+    return sorted(found.values(), key=lambda d: d.day), rejected
+
+
+def fetch_bayern_archive(url: str = BAYERN_ARCHIVE_URL, opener=None) -> list[Draw]:
+    """Pobiera oficjalne archiwum LOTTO Bayern (ZIP z TXT) – źródło bez klucza API."""
+    import zipfile
+    opener = opener or urllib.request.urlopen
+    req = urllib.request.Request(url, headers={"User-Agent": "EuroJackpotIntelligence-analytics/1.2"})
+    with opener(req, timeout=60) as resp:
+        blob = resp.read()
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        text = "\n".join(z.read(n).decode("latin-1") for n in z.namelist() if n.lower().endswith((".txt", ".csv")))
+    draws, _ = parse_bayern_archive(text)
+    return draws
+
+
 def fetch_lotto_history(api_key: str | None = None, base_url: str = "https://developers.lotto.pl",
                         since: dt.date | None = None, page_size: int = 100, max_pages: int = 40,
                         opener=None) -> list[Draw]:

@@ -48,6 +48,16 @@ struct LottoAPIClient {
         }
     }
 
+    /// Plik wyników bez klucza (GitHub Pages). Nie wymaga klucza API LOTTO.
+    func fetchFeed(config: LottoAPIConfiguration) async throws -> [Draw] {
+        guard let url = config.migrated().feed() else { throw LottoAPIError.badURL }
+        var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let (status, data) = try await Self.send(req, session: session)
+        guard (200..<300).contains(status) else { throw LottoAPIError.http(status) }
+        return try FeedParser.parse(data)
+    }
+
     /// HTTP 429/5xx: do 3 ponowień z rosnącym opóźnieniem.
     private static func send(_ req: URLRequest, session: URLSession) async throws -> (Int, Data) {
         var attempt = 0

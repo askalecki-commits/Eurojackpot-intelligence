@@ -332,7 +332,7 @@ S = {
 "settings.security": ("Bezpieczeństwo", "Security"),
 "settings.faceID": ("Blokada %@", "%@ lock"),
 "settings.passcode": ("Kod urządzenia", "Device passcode"),
-"settings.privacy": ("Bez konta. Dane przechowywane lokalnie; dane finansowe nigdy nie opuszczają urządzenia. Jedyne połączenie sieciowe: HTTPS do developers.lotto.pl.", "No account. Data stays on device; financial data never leaves it. The only network connection: HTTPS to developers.lotto.pl."),
+"settings.privacy": ("Bez konta. Dane przechowywane lokalnie; dane finansowe nigdy nie opuszczają urządzenia. Połączenia sieciowe (tylko HTTPS): plik wyników na GitHub Pages (z archiwum LOTTO Bayern) oraz – jeśli podasz klucz – developers.lotto.pl.", "No account. Data stays on device; financial data never leaves it. Network connections (HTTPS only): the results file on GitHub Pages (from the LOTTO Bayern archive) and – if you add a key – developers.lotto.pl."),
 "settings.apiKey": ("Klucz API developers.lotto.pl", "developers.lotto.pl API key"),
 "settings.keyStored": ("Klucz zapisany w pęku kluczy", "Key stored in Keychain"),
 "settings.autoSync": ("Automatyczna aktualizacja", "Automatic updates"),

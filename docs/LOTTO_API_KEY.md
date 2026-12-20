@@ -1,8 +1,12 @@
-# Klucz API LOTTO – uzyskanie i konfiguracja
+# Klucz API LOTTO – uzyskanie i konfiguracja (OPCJONALNE)
 
-Aplikacja pobiera wyniki z **oficjalnego API Totalizatora Sportowego (LOTTO)**: `https://developers.lotto.pl`.
+> **Klucz nie jest już potrzebny.** Od wersji 1.3 wyniki pochodzą automatycznie z oficjalnego archiwum
+> LOTTO Bayern (`archiv_eurojackpot.zip`, pełna historia od 2012 r., bez klucza) – GitHub Actions pobiera je po
+> każdym losowaniu i publikuje dla PWA i aplikacji iOS. Wszystkie metody developers.lotto.pl wymagają klucza
+> (sprawdzone 20.12.2026), więc API LOTTO jest tylko dodatkowym źródłem: kontrolą krzyżową i szybszą aktualizacją.
+
+Aplikacja może dodatkowo pobierać wyniki z **oficjalnego API Totalizatora Sportowego (LOTTO)**: `https://developers.lotto.pl`.
 Klucz jest **bezpłatny**, ale wydaje go LOTTO – nie można go wygenerować automatycznie.
-Bez klucza aplikacja działa w pełni na danych zaimportowanych z pliku CSV/JSON.
 
 ## 1. Uzyskanie klucza
 

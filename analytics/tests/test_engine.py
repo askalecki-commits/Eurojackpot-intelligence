@@ -238,3 +238,14 @@ def test_fetch_lotto_history_paged_and_incremental():
     assert fetch_lotto_history("KLUCZ", since=src[-1].day, opener=_mock_lotto(src, [])) == []
     gap = fetch_lotto_history("KLUCZ", since=src[-5].day, page_size=3, opener=_mock_lotto(src, []))
     assert [d.day for d in gap] == [d.day for d in src[-4:]]
+
+
+def test_bayern_archive_zip():
+    """Oficjalne archiwum LOTTO Bayern (ZIP → TXT): ta sama atrapa co w testach PWA."""
+    import io
+    from pathlib import Path
+    from ej_analytics.data import fetch_bayern_archive
+    blob = (Path(__file__).resolve().parents[2] / "pwa/tests/fixtures/bayern_sample.zip").read_bytes()
+    draws = fetch_bayern_archive(opener=lambda req, timeout=60: io.BytesIO(blob))
+    assert [d.day.isoformat() for d in draws] == ["2012-03-23", "2012-03-30", "2026-12-15", "2026-12-18"]
+    assert draws[0].main == [6, 11, 23, 31, 46] and draws[0].euro == [1, 5]

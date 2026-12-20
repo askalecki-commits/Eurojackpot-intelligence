@@ -78,11 +78,18 @@ final class AppModel {
     @discardableResult
     func sync(trigger: String, runLearningIfNew: Bool = true) async -> Int {
         guard syncState != .syncing else { return 0 }
-        guard hasAPIKey else { syncState = .noKey; return 0 }
         syncState = .syncing
         do {
-            let fetched = try await api.fetch(config: apiConfiguration, apiKey: KeychainStore.get(KeychainStore.lottoAPIKey),
-                                              knownLatest: draws.last?.day)
+            // 1) Plik wyników bez klucza (GitHub Pages, archiwum LOTTO Bayern), 2) opcjonalnie API LOTTO z kluczem.
+            var fetched: [Draw] = []
+            var firstError: Error?
+            do { fetched += try await api.fetchFeed(config: apiConfiguration) } catch { firstError = error }
+            if hasAPIKey {
+                do {
+                    fetched += try await api.fetch(config: apiConfiguration, apiKey: KeychainStore.get(KeychainStore.lottoAPIKey),
+                                                   knownLatest: draws.last?.day)
+                } catch { if fetched.isEmpty { throw error } }
+            } else if fetched.isEmpty, let e = firstError { throw e }
             let report = importDraws(fetched)
             lastSync = Date()
             UserDefaults.standard.set(lastSync, forKey: "lastSync")

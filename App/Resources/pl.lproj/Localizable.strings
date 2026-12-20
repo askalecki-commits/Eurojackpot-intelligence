@@ -311,7 +311,7 @@
 "settings.language" = "Język";
 "settings.light" = "Jasny";
 "settings.passcode" = "Kod urządzenia";
-"settings.privacy" = "Bez konta. Dane przechowywane lokalnie; dane finansowe nigdy nie opuszczają urządzenia. Jedyne połączenie sieciowe: HTTPS do developers.lotto.pl.";
+"settings.privacy" = "Bez konta. Dane przechowywane lokalnie; dane finansowe nigdy nie opuszczają urządzenia. Połączenia sieciowe (tylko HTTPS): plik wyników na GitHub Pages (z archiwum LOTTO Bayern) oraz – jeśli podasz klucz – developers.lotto.pl.";
 "settings.reset" = "Przywróć domyślne";
 "settings.saved" = "Zapisano.";
 "settings.security" = "Bezpieczeństwo";

@@ -15,8 +15,9 @@ początkowego jak zwykła aplikacja, z ikoną, pełnym ekranem i pracą offline.
 2. Stuknij **Udostępnij** (kwadrat ze strzałką) → **Do ekranu początkowego** → **Dodaj**.
 3. Uruchom aplikację z ikony **EJ Intelligence**.
 4. Dane:
-   - po skonfigurowaniu klucza LOTTO (patrz [LOTTO_API_KEY.md](LOTTO_API_KEY.md)) wyniki pojawią się same – aplikacja
-     przy każdym uruchomieniu pobiera aktualny plik wyników publikowany automatycznie po każdym losowaniu,
+   - prawdziwe wyniki (pełna historia od 2012 r.) pojawiają się same, **bez żadnego klucza** – aplikacja przy każdym
+     uruchomieniu pobiera plik wyników, który GitHub Actions aktualizuje po każdym losowaniu z oficjalnego archiwum
+     LOTTO Bayern; klucz LOTTO (patrz [LOTTO_API_KEY.md](LOTTO_API_KEY.md)) jest opcjonalny,
    - albo: *Historia losowań → Importuj CSV/JSON* (plik z innego źródła),
    - albo, tylko do wypróbowania: *Pulpit → Wczytaj przykładowe dane SYNTETYCZNE* (wyraźnie oznaczone, zostaną zastąpione prawdziwymi).
 5. (Opcjonalnie) *Więcej → Ustawienia → Blokada Face ID*.

@@ -73,3 +73,19 @@ final class LottoFetcherTests: XCTestCase {
         } catch { XCTAssertEqual(error as? LottoAPIFetchError, .invalidKey) }
     }
 }
+
+final class FeedParserTests: XCTestCase {
+    func testParsesPublishedFeed() throws {
+        let json = """
+        {"format":"eurojackpot-intelligence/draws","version":1,"source":"LOTTO Bayern – archiwum Eurojackpot","draws":[
+         {"date":"2026-12-15","number":null,"main":[2,15,17,27,33],"euro":[2,9],"ruleSetId":"EJ-2022","jackpot":null,"currency":null,"source":"LOTTO Bayern – archiwum Eurojackpot"},
+         {"date":"2026-12-18","number":null,"main":[2,17,26,40,46],"euro":[4,6],"source":"LOTTO Bayern – archiwum Eurojackpot"},
+         {"date":"zła","main":[1],"euro":[1]}]}
+        """
+        let draws = try FeedParser.parse(Data(json.utf8))
+        XCTAssertEqual(draws.map(\.day.iso), ["2026-12-15", "2026-12-18"])
+        XCTAssertEqual(draws[1].main, [2, 17, 26, 40, 46])
+        XCTAssertEqual(draws[1].euro, [4, 6])
+        XCTAssertNil(draws[0].drawNumber)
+    }
+}
