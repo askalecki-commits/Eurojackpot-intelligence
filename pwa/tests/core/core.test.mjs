@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as M from '../../js/core/math.js';
 import { rulesFor, combinations, nextDrawDay, drawInstant, expectedDrawDays, tiers, anyPrizeProbability, tierOf } from '../../js/core/rules.js';
-import { makeDraw, validateDraw, mergeDraws, missingDraws, toCSV, fromCSV, toJSON, fromJSON, parseLottoJson, fetchLottoHistory, migrateTemplate, DEFAULT_API, LEGACY_TEMPLATES } from '../../js/core/data.js';
+import { makeDraw, validateDraw, mergeDraws, missingDraws, toCSV, fromCSV, toJSON, fromJSON, parseLottoJson, fetchLottoHistory, migrateTemplate, DEFAULT_API, LEGACY_TEMPLATES, parseBayernArchive } from '../../js/core/data.js';
+import { unzip } from '../../scripts/unzip.mjs';
 import { frequencyMain, frequencyEuro, hotCold, cooccurrence, structure, randomnessTests, sumDistribution } from '../../js/core/stats.js';
 import { makeModel, DEFAULTS, normalize, ticketsFrom, fingerprint, uniformDist } from '../../js/core/models.js';
 import { evaluate, compare } from '../../js/core/backtest.js';
@@ -147,6 +148,16 @@ test('API LOTTO: szybka aktualizacja last-results-per-game i dociąganie luki', 
   for (const t of LEGACY_TEMPLATES) assert.equal(migrateTemplate(t), DEFAULT_API.template);
   const bad = parseLottoJson([{ drawDate: '2021-01-08T20:00:00Z', gameType: 'EuroJackpot', isNewEuroJackpotDraw: true, results: [{ gameType: 'EuroJackpot', resultsJson: [1, 2, 3, 4, 5], specialResults: [1, 2] }] }]);
   assert.deepEqual(bad.eraMismatch, ['2021-01-08']);
+});
+test('archiwum LOTTO Bayern: ZIP → TXT → losowania z walidacją zasad', () => {
+  const files = unzip(fs.readFileSync(new URL('../fixtures/bayern_sample.zip', import.meta.url)));
+  const txt = files.find((f) => f.name.endsWith('.txt'));
+  assert.ok(txt && files.length === 2);
+  const draws = parseBayernArchive(txt.data.toString('latin1'));
+  assert.deepEqual(draws.map((d) => d.date), ['2012-03-23', '2012-03-30', '2026-12-15', '2026-12-18']);
+  assert.deepEqual(draws[0].main, [6, 11, 23, 31, 46]); assert.deepEqual(draws[0].euro, [1, 5]);
+  assert.equal(draws[0].ruleSetId, 'EJ-2012'); assert.equal(draws.at(-1).ruleSetId, 'EJ-2022');
+  assert.equal(draws.rejected.length, 2); // przed pierwszym losowaniem + sobota
 });
 test('harmonogram: najbliższe losowanie i strefa Helsinki', () => {
   assert.equal(nextDrawDay(new Date('2026-12-10T10:00:00Z')), '2026-12-11');

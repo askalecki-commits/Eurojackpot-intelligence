@@ -182,6 +182,32 @@ export function parseLottoJson(payload, source = 'developers.lotto.pl') {
 }
 
 /**
+ * Źródło bez klucza: oficjalne archiwum wyników LOTTO Bayern (Staatliche Lotterieverwaltung in Bayern – jeden
+ * z organizatorów Eurojackpot), plik ZIP z plikiem TXT; każdy wiersz zaczyna się od „DD MM RRRR”, dalej 5 liczb
+ * głównych i 2 liczby Euro (kolejne pola – ignorowane). „Alle Angaben ohne Gewähr” – dane weryfikujemy regułami gry.
+ */
+export const BAYERN_ARCHIVE_URL = 'https://www.lotto-bayern.de/static/gamebroker_2/de/download_files/archiv_eurojackpot.zip';
+export const BAYERN_SOURCE = 'LOTTO Bayern – archiwum Eurojackpot';
+
+export function parseBayernArchive(text, source = BAYERN_SOURCE) {
+  const out = new Map(), rejected = [];
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!/^\d{1,2}[\s.;,]+\d{1,2}[\s.;,]+\d{4}\b/.test(line)) continue;
+    const t = line.match(/\d+/g).map(Number);
+    if (t.length < 10) { rejected.push(line); continue; }
+    const [day, month, year] = t;
+    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const d = makeDraw({ date, main: t.slice(3, 8), euro: t.slice(8, 10), source });
+    if (validateDraw(d).length) { rejected.push(line); continue; }
+    out.set(date, d);
+  }
+  const draws = [...out.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  draws.rejected = rejected;
+  return draws;
+}
+
+/**
  * Oficjalne API – specyfikacja „LOTTO OpenAPI v1.0”, tag „Wyniki” (developers.lotto.pl, sprawdzona 2026-12-17):
  * - GET /api/open/v1/lotteries/draw-results/by-gametype?game=…&index=&size=&sort=&order= – pełna historia gry,
  *   stronicowana (odpowiedź Pagination{totalRows, showMorePossible, items[DrawResultsGrouped]}). Uwaga: parametr `game`.

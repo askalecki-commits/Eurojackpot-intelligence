@@ -11,6 +11,10 @@ on:
         description: "Wymuś cykl uczenia nawet bez nowych losowań"
         type: boolean
         default: false
+      dry_run:
+        description: "Tylko sprawdź źródła (bez zapisu danych)"
+        type: boolean
+        default: false
 permissions:
   contents: write
   pages: write
@@ -32,7 +36,7 @@ jobs:
           LOTTO_API_KEY: ${{ secrets.LOTTO_API_KEY }}
           LOTTO_HISTORY_TEMPLATE: ${{ vars.LOTTO_HISTORY_TEMPLATE }}
           LOTTO_LATEST_TEMPLATE: ${{ vars.LOTTO_LATEST_TEMPLATE }}
-        run: node pwa/scripts/update-data.mjs ${{ inputs.learn && '--learn' || '' }}
+        run: node pwa/scripts/update-data.mjs ${{ inputs.learn && '--learn' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       - name: Commit danych
         id: commit
         run: |
